@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#171e1e" />
+    <meta name="description" content="An interactive Three.js unicorn study with sculpted anatomy, a spiral horn, and flowing silver hair." />
+    <title>The unicorn — a Three.js study</title>
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
+  </head>
+  <body>
+    <main id="app">
+      <div id="scene" aria-label="Interactive 3D unicorn. Drag to orbit, scroll or pinch to zoom. Arrow keys rotate the view; plus and minus zoom. G to gallop, F to take off or land, S to stand." tabindex="0"></div>
+      <header class="intro">
+        <p class="eyebrow">Studies in the extraordinary / 001</p>
+        <h1>The unicorn</h1>
+        <p class="description">An impossible creature. A little closer to real.</p>
+      </header>
+      <p class="scene-label">Equus · imagined in three dimensions</p>
+      <div id="loading" role="status">Sculpting the extraordinary…</div>
+      <footer class="toolbar" aria-label="Scene controls">
+        <div class="movement-panel">
+          <p id="motion-status" role="status" aria-live="polite">Standing</p>
+          <div class="controls movement" role="group" aria-label="Movement">
+            <button type="button" id="stand" aria-pressed="true" aria-keyshortcuts="S" title="Stand (S)" disabled>Stand</button>
+            <button type="button" id="gallop" aria-pressed="false" aria-keyshortcuts="G" title="Gallop (G)" disabled>Gallop</button>
+            <button type="button" id="fly" aria-keyshortcuts="F" title="Take off or land (F)" disabled>Take off</button>
+          </div>
+          <p class="hint">G gallop <span aria-hidden="true">·</span> F fly / land <span aria-hidden="true">·</span> S stand</p>
+        </div>
+        <div class="view-panel">
+          <p class="hint">Drag to explore <span aria-hidden="true">·</span> Scroll to get closer</p>
+        <div class="controls">
+          <div class="lighting" role="group" aria-label="Lighting">
+            <button type="button" data-light="dawn" aria-pressed="true">Dawn</button>
+            <button type="button" data-light="moon" aria-pressed="false">Moonlight</button>
+          </div>
+          <button type="button" id="orbit" aria-pressed="false">Auto orbit</button>
+          <button type="button" id="reset">Reset view</button>
+        </div>
+        </div>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

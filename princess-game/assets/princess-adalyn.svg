@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 280" fill="none">
+  <defs>
+    <linearGradient id="dress" x1="110" x2="110" y1="90" y2="256" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffbfdc"/>
+      <stop offset="1" stop-color="#cf4f8d"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="110" x2="110" y1="48" y2="122" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f9e48b"/>
+      <stop offset="1" stop-color="#c88e2f"/>
+    </linearGradient>
+    <filter id="shadow" x="18" y="58" width="184" height="198" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#2a1636" flood-opacity=".25"/>
+    </filter>
+  </defs>
+  <ellipse cx="110" cy="236" rx="48" ry="16" fill="#08111b" opacity=".22"/>
+  <g filter="url(#shadow)">
+    <path d="M88 78 100 52h20l12 26-10 32H98L88 78Z" fill="url(#hair)"/>
+    <path d="M79 70 91 46l19 12 19-12 12 24-7 39H86l-7-39Z" fill="url(#hair)"/>
+    <path d="m95 33 10-16 8 13 8-13 11 16-8 6-10-7-9 7-10-6Z" fill="#f3d05e" stroke="#bb8d16" stroke-linejoin="round" stroke-width="3"/>
+    <path d="M97 44c0-7 6-13 13-13s13 6 13 13v14H97V44Z" fill="#f1c7a1"/>
+    <ellipse cx="110" cy="67" rx="31" ry="34" fill="#f1c7a1"/>
+    <path d="M78 90c7-12 26-20 32-20s25 8 32 20l8 24-15 10-10-17v23H95v-23l-10 17-15-10 8-24Z" fill="#f7d5e5"/>
+    <path d="M73 120c5-17 21-26 37-26s32 9 37 26l18 98H55l18-98Z" fill="url(#dress)" stroke="#96406d" stroke-width="4"/>
+    <path d="M91 218h38l15 26H76l15-26Z" fill="#e56aa0"/>
+    <path d="M100 114h20l7 22-17 18-17-18 7-22Z" fill="#fff6ff" opacity=".9"/>
+    <path d="M73 121c-7 7-16 26-17 42l20 6 12-30-15-18Z" fill="#f4d0e3"/>
+    <path d="M147 121c7 7 16 26 17 42l-20 6-12-30 15-18Z" fill="#f4d0e3"/>
+    <path d="M87 228h15v32H87zM118 228h15v32h-15z" fill="#f1c7a1"/>
+    <path d="M82 257h25v12H82zM113 257h25v12h-25z" fill="#d06fa4"/>
+    <circle cx="99" cy="66" r="3" fill="#6c4b4b"/>
+    <circle cx="121" cy="66" r="3" fill="#6c4b4b"/>
+    <path d="M104 79c3 3 9 3 12 0" stroke="#b96975" stroke-linecap="round" stroke-width="3"/>
+    <circle cx="86" cy="80" r="6" fill="#efb7b7" opacity=".55"/>
+    <circle cx="134" cy="80" r="6" fill="#efb7b7" opacity=".55"/>
+  </g>
+</svg>
