@@ -44,6 +44,7 @@ const positions = {
 };
 
 const obstacles = [];
+const startingYaw = {christoph: -.45, sven: -.64, sled: -.52};
 
 const renderer = adventure.renderer();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
@@ -65,12 +66,12 @@ const world = new THREE.Group();
 scene.add(world);
 
 const princess = RescueArt.models.princess();
-const christoph = createChristoph();
-const sven = createSven();
+const christoph = RescueArt.models.christoph();
+const sven = RescueArt.models.sven();
 const unicorn = RescueArt.models.unicorn();
 const dragon = RescueArt.models.dragon();
 const giantHans = RescueArt.models.hans(true);
-const sled = createSled();
+const sled = RescueArt.models.sleigh();
 const moonKey = createMoonKey();
 const fireworks = createFireworksSystem();
 
@@ -81,11 +82,13 @@ world.add(playerAnchor);
 
 const christophAnchor = new THREE.Object3D();
 christophAnchor.position.copy(positions.christoph);
+christophAnchor.rotation.y = startingYaw.christoph;
 christophAnchor.add(christoph);
 world.add(christophAnchor);
 
 const svenAnchor = new THREE.Object3D();
 svenAnchor.position.copy(positions.sven);
+svenAnchor.rotation.y = startingYaw.sven;
 svenAnchor.add(sven);
 world.add(svenAnchor);
 
@@ -104,7 +107,7 @@ hansAnchor.position.copy(positions.hans);
 hansAnchor.add(giantHans);
 world.add(hansAnchor);
 
-sled.position.copy(positions.sled);
+parkSleigh();
 world.add(sled);
 
 moonKey.position.copy(positions.key);
@@ -201,7 +204,7 @@ function update(delta, elapsed) {
   updateStateTransitions(elapsed);
   updateMessage(delta);
   updatePlayer(delta, elapsed);
-  updateAllies(elapsed);
+  updateAllies(delta, elapsed);
   updateHans(delta, elapsed);
   updateEnvironment(elapsed);
   updateOverlay(delta, elapsed);
@@ -295,8 +298,8 @@ function updatePlayer(delta, elapsed) {
 
   princess.rotation.y = state.facing;
   animatePrincess(princess, elapsed, moving, riding);
-  if (state.sledFound && !riding) {
-    sled.visible = false;
+  if (state.sledFound) {
+    updateSleigh(riding);
   }
 
   if (!riding && playerAnchor.position.y < 2 && distanceXZ(playerAnchor.position, moonKey.position) < 4 && !state.keyCollected) {
@@ -316,14 +319,37 @@ function updatePlayer(delta, elapsed) {
   }
 }
 
-function updateAllies(elapsed) {
-  updateFollower(christophAnchor, state.christophJoined, 5, -5, elapsed, 0.06, state.facing);
-  updateFollower(svenAnchor, state.svenJoined, -6, -6.5, elapsed, 0.08, state.facing);
+function parkSleigh() {
+  sled.visible = true;
+  sled.position.copy(positions.sled);
+  sled.rotation.y = startingYaw.sled;
+}
+
+function updateSleigh(ridingUnicorn) {
+  sled.visible = !ridingUnicorn && state.flightHeight < .25;
+  if (!sled.visible) return;
+
+  // Keep the seat beneath Adalyn while her anchor still drives movement and collision.
+  sled.rotation.y = state.facing;
+  sled.position.set(
+    playerAnchor.position.x + Math.sin(state.facing) * .72,
+    0,
+    playerAnchor.position.z + Math.cos(state.facing) * .72
+  );
+  princess.position.y = -.66;
+  princess.rotation.x = .05;
+  for (const leg of princess.userData.legs) leg.rotation.x = -1.02;
+  for (const arm of princess.userData.arms) arm.rotation.x = -.52;
+}
+
+function updateAllies(delta, elapsed) {
+  const christophTravel = updateFollower(christophAnchor, state.christophJoined, 5, 5, elapsed, 0.06, state.facing);
+  const svenTravel = updateFollower(svenAnchor, state.svenJoined, -6, 6.5, elapsed, 0.08, state.facing);
   updateFollower(dragonAnchor, state.dragonFreed, 8, -10, elapsed, 0.14, state.facing);
   updateFollower(unicornAnchor, state.unicornFreed && !state.ridingUnicorn, -8, -10, elapsed, 0.12, state.facing);
 
-  animateChristoph(christoph, elapsed, state.christophJoined && state.gameState === "playing");
-  animateSven(sven, elapsed, state.svenJoined && state.gameState === "playing");
+  RescueArt.animateChristoph(christoph, elapsed, christophTravel, delta);
+  RescueArt.animateSven(sven, elapsed, svenTravel, delta);
   RescueArt.animateUnicorn(unicorn, elapsed, state.unicornFreed || state.ridingUnicorn, state.ridingUnicorn);
   RescueArt.animateDragon(dragon, elapsed, state.dragonFreed);
 }
@@ -439,7 +465,7 @@ function interact() {
 
   if (!state.sledFound && distanceXZ(playerAnchor.position, sled.position) < 6) {
     state.sledFound = true;
-    setMessage("The sled is found. You can dash faster across the snow.", 3);
+    setMessage("Adalyn hops onto the sleigh. You can glide faster across the snow.", 3);
     return;
   }
 
@@ -514,7 +540,9 @@ function resetLevel() {
 
   playerAnchor.position.copy(positions.player);
   christophAnchor.position.copy(positions.christoph);
+  christophAnchor.rotation.y = startingYaw.christoph;
   svenAnchor.position.copy(positions.sven);
+  svenAnchor.rotation.y = startingYaw.sven;
   unicornAnchor.position.copy(positions.unicorn);
   dragonAnchor.position.copy(positions.dragon);
   hansAnchor.position.copy(positions.hans);
@@ -522,7 +550,9 @@ function resetLevel() {
   moonKey.visible = true;
   unicornCage.visible = true;
   dragonCage.visible = true;
-  sled.visible = true;
+  parkSleigh();
+  christoph.userData.gait = 0;
+  sven.userData.gait = 0;
   princess.position.set(0, 0.2, 0);
   princess.rotation.set(0, 0, 0);
   resetPrincessPose(princess);
@@ -595,16 +625,18 @@ function hitsObstacle(x, z, radius) {
 
 function updateFollower(anchor, enabled, sideOffset, backOffset, elapsed, hover, leaderFacing) {
   if (!enabled || state.gameState === "lost") {
-    return;
+    return 0;
   }
   const behind = new THREE.Vector3(Math.sin(leaderFacing), 0, Math.cos(leaderFacing));
   const side = new THREE.Vector3(Math.cos(leaderFacing), 0, -Math.sin(leaderFacing));
   const target = playerAnchor.position.clone()
     .add(behind.multiplyScalar(-backOffset))
     .add(side.multiplyScalar(sideOffset));
-  anchor.position.lerp(target, 0.08);
+  const travel = distanceXZ(anchor.position, target) * .08;
+  anchor.position.lerp(target, .08);
   anchor.position.y = Math.sin(elapsed * 3 + hover * 12) * hover;
   anchor.rotation.y = rotateToward(anchor.rotation.y, leaderFacing, 0.12);
+  return travel;
 }
 
 function rotateToward(current, target, amount) {
@@ -787,110 +819,6 @@ function createMoonKey() {
   return group;
 }
 
-function createSled() {
-  const group = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: "#8a5632", roughness: 0.92 });
-  const metal = new THREE.MeshStandardMaterial({ color: "#d5deeb", roughness: 0.5, metalness: 0.75 });
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(5, 0.7, 3.6), wood);
-  seat.position.y = 1.7;
-  seat.castShadow = true;
-  group.add(seat);
-  const railL = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.2, 0.24), metal);
-  railL.position.set(0, 0.5, -1.5);
-  group.add(railL);
-  const railR = railL.clone();
-  railR.position.z = 1.5;
-  group.add(railR);
-  const front = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 8, 20, Math.PI), metal);
-  front.rotation.z = Math.PI / 2;
-  front.position.set(2.65, 0.9, -1.5);
-  group.add(front);
-  const front2 = front.clone();
-  front2.position.z = 1.5;
-  group.add(front2);
-  return group;
-}
-
-function createChristoph() {
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: "#efc59e", roughness: 0.92 });
-  const tunic = new THREE.MeshStandardMaterial({ color: "#4472b1", roughness: 0.88 });
-  const fur = new THREE.MeshStandardMaterial({ color: "#6b4d36", roughness: 0.95 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.1, 4, 14), tunic);
-  body.position.y = 2.25;
-  body.castShadow = true;
-  group.add(body);
-  const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.9, 1.8, 14), fur);
-  vest.position.y = 3.25;
-  group.add(vest);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.82, 18, 18), skin);
-  head.position.y = 5.3;
-  head.castShadow = true;
-  group.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.88, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#7a4d26", roughness: 0.95 }));
-  hair.position.set(0, 5.62, 0);
-  group.add(hair);
-  addLimb(group, skin, new THREE.Vector3(-1.12, 3.55, 0), Math.PI / 10, 2.05, true);
-  addLimb(group, skin, new THREE.Vector3(1.12, 3.55, 0), -Math.PI / 10, 2.05, true);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#3c5f98", roughness: 0.94 }), new THREE.Vector3(-0.5, 0.82, 0), 0, 2.25, false);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#3c5f98", roughness: 0.94 }), new THREE.Vector3(0.5, 0.82, 0), 0, 2.25, false);
-  group.userData.body = body;
-  group.userData.arms = group.children.filter((child) => child.userData.limbType === "arm");
-  group.userData.legs = group.children.filter((child) => child.userData.limbType === "leg");
-  return group;
-}
-
-function createSven() {
-  const group = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: "#8b5a37", roughness: 0.95 });
-  const antler = new THREE.MeshStandardMaterial({ color: "#ddcaa5", roughness: 0.92 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 2.8, 8, 18), fur);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 2.8, 0);
-  body.castShadow = true;
-  group.add(body);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.6, 1.5, 10), fur);
-  neck.position.set(1.8, 3.6, 0);
-  neck.rotation.z = -Math.PI / 5;
-  group.add(neck);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, 0.88), fur);
-  head.position.set(2.65, 4.2, 0);
-  head.castShadow = true;
-  group.add(head);
-  const antlerL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 2.1, 6), antler);
-  antlerL.position.set(2.45, 5.35, 0.32);
-  antlerL.rotation.z = -Math.PI / 6;
-  group.add(antlerL);
-  const antlerR = antlerL.clone();
-  antlerR.position.z = -0.32;
-  group.add(antlerR);
-  addAnimalLeg(group, fur, -1.2, -0.55, 0.15, 2.5);
-  addAnimalLeg(group, fur, -0.2, 0.55, 0.08, 2.5);
-  addAnimalLeg(group, fur, 1, -0.55, -0.05, 2.5);
-  addAnimalLeg(group, fur, 2, 0.55, 0.16, 2.5);
-  group.userData.body = body;
-  group.userData.legs = group.children.filter((child) => child.userData.animalLeg);
-  return group;
-}
-
-function addLimb(group, material, position, rotationZ, length, isArm) {
-  const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, length, 8), material);
-  limb.position.copy(position);
-  limb.rotation.z = rotationZ;
-  limb.castShadow = true;
-  limb.userData.limbType = isArm ? "arm" : "leg";
-  group.add(limb);
-}
-
-function addAnimalLeg(group, material, x, z, rotationZ, length) {
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, length == null ? 2.05 : length, 8), material);
-  leg.position.set(x, 1.1, z);
-  leg.rotation.z = rotationZ;
-  leg.castShadow = true;
-  leg.userData.animalLeg = true;
-  group.add(leg);
-}
-
 function animatePrincess(group, elapsed, moving, mounted) {
   const body = group.userData.body;
   const arms = group.userData.arms;
@@ -906,19 +834,6 @@ function animatePrincess(group, elapsed, moving, mounted) {
   if (legs.length >= 2) {
     legs[0].rotation.x = mounted ? 1.2 : -stride;
     legs[1].rotation.x = mounted ? 1.2 : stride;
-  }
-}
-
-function animateChristoph(group, elapsed, moving) {
-  animateHumanoid(group, elapsed, moving, 0.36);
-}
-
-function animateSven(group, elapsed, moving) {
-  const body = group.userData.body;
-  const legs = group.userData.legs;
-  body.position.y = 2.8 + Math.sin(elapsed * 4.8) * (moving ? 0.16 : 0.06);
-  for (let index = 0; index < legs.length; index += 1) {
-    legs[index].rotation.x = Math.sin(elapsed * 7.5 + index) * (moving ? 0.26 : 0.08);
   }
 }
 

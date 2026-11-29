@@ -98,7 +98,7 @@ const RescueArt = (() => {
     parent.add(mesh);
   }
 
-  function face(parent, y, skin, hair, iris, stern) {
+  function face(parent, y, skin, hair, iris, stern, adorned = true) {
     const head = joint(parent, 0, y, 0);
     part(head, 'facet', skin, 0, 0, 0, .72, .89, .63);
     part(head, 'facet', skin, 0, -.33, .04, .57, .52, .59);
@@ -116,7 +116,7 @@ const RescueArt = (() => {
       part(head, 'facet', hair, x, .302, .556, .225, .049, .058, side * (stern ? .25 : .09));
       if (stern) {
         part(head, 'facet', hair, side * .602, -.12, .16, .109, .333, .143, side * -.25);
-      } else {
+      } else if (adorned) {
         part(head, 'facet', 0xe68c99, side * .411, -.171, .507, .136, .051, .058);
         part(head, 'gem', 0xb5f6ff, side * .698, -.285, -.05, .09, .129, .092);
       }
@@ -352,6 +352,236 @@ const RescueArt = (() => {
     });
   }
 
-  const models = {princess: () => humanoid(false), hans: (giant) => humanoid(true, giant), unicorn, dragon};
-  return {models, animateUnicorn, animateDragon, material, part, bone, panel, v};
+  function christoph() {
+    const root = group(), body = joint(root, 0, 0, 0);
+    const skin = 0xe5ad84, hair = 0xc99454, wool = 0x44516c, deepWool = 0x30394e;
+    const fleece = 0xd0b69a, fleeceShade = 0xa58d7d, scarfRed = 0xa55068, leather = 0x70463e;
+    const arms = [], legs = [];
+    const head = face(body, 4.82, skin, hair, 0x6b6347, false, false);
+    head.scale.set(1.08, .97, 1.01);
+    part(head, 'facet', 0xb1804c, .44, .28, -.08, .37, .49, .52, -.33);
+    part(head, 'facet', 0xe1b474, -.20, .54, .30, .62, .28, .48, .30);
+    part(head, 'facet', 0xc68d50, .33, .46, .40, .31, .23, .31, -.38);
+    part(head, 'facet', 0xe9bf83, -.42, .34, .45, .35, .16, .22, .58);
+    part(body, 'facet', skin, 0, 4.12, .03, .31, .42, .28);
+
+    part(body, 'facet', wool, 0, 3.39, -.03, 1.04, .88, .62);
+    part(body, 'taper', deepWool, 0, 2.52, -.02, .95, 1.36, .60);
+    part(body, 'cylinder', fleeceShade, 0, 2.01, -.01, .95, .19, .58);
+    part(body, 'facet', fleeceShade, 0, 3.99, -.19, .81, .36, .61);
+    part(body, 'facet', fleece, 0, 4.02, .12, .74, .30, .46);
+    part(body, 'facet', scarfRed, 0, 4.14, .19, .61, .21, .51);
+    for (const side of [-1, 1]) {
+      const x = side * .68;
+      part(body, 'facet', fleece, x, 3.83, -.06, .37, .22, .49, side * -.28);
+      part(body, 'facet', fleece, side * .49, 3.59, .48, .18, .36, .13, side * -.34);
+      part(body, 'square', leather, side * .52, 2.47, .38, .34, .32, .17, side * -.13);
+      part(body, 'gem', 0xdba774, side * .53, 2.53, .47, .055, .061, .041);
+    }
+    const scarf = joint(body, -.29, 4.05, -.26);
+    panel(scarf, [[-.24,.03,0],[.17,.03,0],[.16,-.48,-.44],[.29,-.97,-.92],
+      [-.11,-.92,-.95],[-.30,-.47,-.40]], [0,1,2,0,2,5,5,2,3,5,3,4], scarfRed);
+    panel(scarf, [[-.128,-.83,-.871],[.238,-.866,-.853],[.215,-.793,-.792],[-.16,-.76,-.798]],
+      [0,1,2,0,2,3], 0xd18688);
+    const bundle = part(body, 'facet', leather, .08, 3.17, -.57, .72, .72, .375);
+    bundle.rotation.y = .20;
+    part(body, 'facet', 0x9b6a50, .06, 3.47, -.79, .62, .26, .245);
+    bone(body, 0x936452, v(-.63,3.78,.42), v(.64,2.40,.43), .098, 'cylinder');
+    part(body, 'gem', 0xd9a972, -.09, 3.18, .57, .13, .12, .07);
+    part(body, 'square', 0xb58263, .09, 3.12, -.91, .14, .45, .08);
+    part(body, 'facet', 0xbeb0a5, .05, 3.78, -.68, .65, .159, .234);
+
+    for (const side of [-1, 1]) {
+      const arm = joint(body, side * .87, 3.79, -.02);
+      arm.rotation.z = side * -.14;
+      part(arm, 'facet', wool, 0, -.39, 0, .32, .55, .31);
+      part(arm, 'facet', deepWool, 0, -.96, .10, .24, .43, .25);
+      part(arm, 'facet', fleeceShade, 0, -1.21, .16, .263, .16, .267);
+      part(arm, 'facet', leather, 0, -1.41, .20, .246, .228, .228);
+      part(arm, 'facet', 0x916250, side * -.136, -1.36, .35, .125, .15, .112);
+      arms.push(arm);
+
+      const leg = joint(body, side * .41, 1.93, -.02);
+      part(leg, 'facet', 0x445164, 0, -.45, 0, .29, .64, .27);
+      part(leg, 'taper', 0x594248, 0, -1.18, .09, .268, .83, .26);
+      part(leg, 'facet', fleeceShade, 0, -.90, .06, .273, .19, .27);
+      part(leg, 'facet', leather, 0, -1.65, .22, .275, .248, .442);
+      part(leg, 'square', 0x3b3542, 0, -1.84, .19, .419, .103, .62);
+      legs.push(leg);
+    }
+    root.userData = {body, head, scarf, arms, legs, gait: 0};
+    return root;
+  }
+
+  function sven() {
+    const root = group(), body = joint(root, 0, 0, 0);
+    const fur = 0x967057, sable = 0x674c46, flank = 0xa17c60;
+    const cream = 0xe6ccab, pale = 0xc6a88e, antler = 0xc8a17d;
+    const brow = 0x78574c, hoof = 0x4c414b, harness = 0x7b4148, brass = 0xe9b871;
+    part(body, 'facet', sable, 0, 2.31, -.69, .99, .91, 1.41);
+    part(body, 'facet', fur, 0, 2.59, -.02, 1.04, .99, 1.61);
+    part(body, 'facet', flank, 0, 2.50, .87, .99, 1.0, .89);
+    part(body, 'facet', pale, 0, 2.11, .38, .80, .53, 1.02);
+    part(body, 'facet', sable, 0, 3.28, -.52, .74, .27, 1.13);
+    const tail = joint(body, 0, 2.79, -1.75);
+    const rump = part(tail, 'facet', cream, 0, -.15, -.08, .296, .384, .40);
+    rump.rotation.x = .49;
+    part(tail, 'facet', sable, 0, -.04, -.19, .259, .16, .33);
+
+    const neck = part(body, 'facet', sable, 0, 3.24, 1.17, .74, 1.06, .68);
+    neck.rotation.x = .37;
+    part(body, 'facet', cream, 0, 3.16, 1.39, .66, .93, .65).rotation.x = .38;
+    part(body, 'gem', pale, -.24, 2.88, 1.68, .38, .59, .34, .24);
+    part(body, 'gem', cream, .18, 3.38, 1.69, .43, .48, .46, -.20);
+    part(body, 'facet', harness, 0, 3.51, 1.38, .696, .129, .65).rotation.x = .42;
+    part(body, 'gem', brass, 0, 3.43, 2.02, .166, .191, .17);
+    part(body, 'square', 0x81594a, 0, 3.40, 2.17, .115, .035, .056);
+    for (const side of [-1,1]) {
+      bone(body, harness, v(side*.65,3.38,1.39), v(side*.81,2.54,.95), .08, 'cylinder');
+      part(body, 'gem', brass, side*.79, 2.67, 1.15, .122, .15, .10);
+    }
+
+    const head = joint(body, 0, 4.08, 1.44);
+    part(head, 'facet', fur, 0, .05, .14, .67, .65, .77);
+    part(head, 'facet', cream, 0, -.24, .51, .55, .42, .64);
+    part(head, 'facet', pale, 0, -.37, .88, .52, .307, .53);
+    part(head, 'facet', 0x57434a, 0, -.22, 1.17, .46, .24, .28);
+    part(head, 'facet', 0x8d6d6c, -.11, -.105, 1.243, .217, .081, .085);
+    part(head, 'facet', 0x885b54, 0, -.52, 1.02, .34, .043, .17);
+    part(head, 'facet', flank, 0, .55, .12, .38, .26, .45, .12);
+    for (const side of [-1, 1]) {
+      animalEye(head, side*.548, .15, .46, 0x936d4c, .157);
+      part(head, 'facet', brow, side*.529, .31, .455, .144, .10, .23, side*.15);
+      const ear = part(head, 'facet', sable, side*.63, .44, -.13, .42, .21, .241, side*.51);
+      ear.rotation.y = side*.23;
+      part(head, 'facet', 0xbb8d80, side*.743, .48, .02, .23, .12, .109, side*.51);
+      part(head, 'gem', 0x513b3b, side*.24, -.17, 1.343, .074, .047, .040);
+
+      const base = v(side*.39,.47,-.23);
+      const elbow = v(side*.73,.96,-.37);
+      const fork = v(side*1.08,1.42,-.67);
+      const crown = v(side*1.40,1.86,-.83);
+      bone(head, antler, base, elbow, .126);
+      bone(head, antler, elbow, fork, .106);
+      bone(head, antler, fork, crown, .084);
+      bone(head, 0xe1bc92, crown, v(side*1.51,2.31,-.83), .084, 'spike');
+      bone(head, 0xe1bc92, fork, v(side*1.12,1.98,-.32), .091, 'spike');
+      bone(head, antler, elbow, v(side*.83,1.46,.08), .099, 'spike');
+      bone(head, 0xe1bc92, crown, v(side*1.77,2.12,-1.15), .070, 'spike');
+    }
+
+    const legs=[];
+    for (const z of [-1.05, .89]) {
+      for (const side of [-1, 1]) {
+        const thigh = joint(root, side*.65, 2.40, z);
+        const hock = joint(thigh, 0, -1.22, z > 0 ? .014 : -.12);
+        part(thigh, 'facet', fur, 0, -.46, -.08, .341, .76, .401);
+        part(thigh, 'facet', z > 0 ? pale : flank, 0, -.89, .014, .252, .486, .285);
+        part(hock, 'taper', sable, 0, -.42, .025, .178, .85, .178);
+        for (const toe of [-1, 1]) {
+          part(hock, 'facet', hoof, toe*.093, -.952, .15, .13, .233, .314);
+        }
+        legs.push({thigh, hock});
+      }
+    }
+    root.userData = {body, head, tail, legs, gait: 0};
+    return root;
+  }
+
+  function sleigh() {
+    const root = group();
+    const cedar = 0x975954, red = 0xaf4f55, wine = 0x743f54, velvet = 0xce6970;
+    const gold = 0xdfaa68, steel = 0x778597, wood = 0xa16c55;
+    for (const side of [-1, 1]) {
+      const x = side * 1.51;
+      const runner = [
+        v(x,.21,-2.34), v(x,.12,-1.84), v(x,.135,1.84), v(x,.32,2.57),
+        v(x,.71,3.02), v(x,1.31,3.28), v(x,1.62,3.12), v(x,1.59,2.83),
+      ];
+      for (let i = 0; i < runner.length - 1; i += 1) {
+        bone(root, i < 3 ? steel : gold, runner[i], runner[i+1], .134, 'cylinder');
+        const p = runner[i].clone();
+        p.y += .132;
+        const next = runner[i+1].clone();
+        next.y += .132;
+        bone(root, cedar, p, next, .127, 'cylinder');
+      }
+      const corner = runner.at(-1);
+      part(root, 'gem', gold, corner.x, corner.y+.13, corner.z, .143, .158, .141);
+      for (const z of [-1.37, .88]) {
+        bone(root, cedar, v(x,.24,z), v(x*.90,.86,z-.24), .164, 'cylinder');
+        part(root, 'gem', gold, x*.93, .62, z-.15, .094, .083, .088);
+      }
+      const panelShape = [[x*.87,.58,-1.95],[x*.99,1.64,-1.95],[x*1.06,1.43,-.97],
+        [x*1.03,1.01,-.10],[x*.88,1.19,1.34],[x*.78,1.55,1.87],[x*.71,.67,1.87],[x*.88,.70,.03]];
+      panel(root, panelShape, [0,1,2,0,2,7,2,3,7,3,4,7,4,5,6,4,6,7,0,7,6], red);
+      panel(root, [[x*.896,.69,-1.89],[x*.984,.85,-.80],[x*.913,.82,.35],[x*.787,.87,1.72],
+        [x*.786,.705,1.74],[x*.927,.684,.32],[x*.91,.62,-1.87]],
+        [0,1,2,0,2,6,6,2,5,2,3,4,2,4,5], wine);
+      for (let i = 1; i < 5; i += 1) {
+        bone(root, gold, v(...panelShape[i]), v(...panelShape[i+1]), .064, 'cylinder');
+      }
+      const badge = part(root, 'gem', gold, x*1.009, 1.11, -.85, .083, .175, .214);
+      badge.rotation.x = side*.26;
+      part(root, 'gem', 0xfad5a0, x*1.053, 1.12, -.85, .043, .081, .082);
+    }
+    for (const z of [-1.4, .99]) {
+      part(root, 'square', steel, 0, .256, z, 3.12, .14, .21);
+    }
+    for (let i = -2; i <= 2; i += 1) {
+      part(root, 'square', i % 2 ? wood : cedar, i*.53, .647, -.06, .506, .16, 3.81);
+    }
+    part(root, 'square', wine, 0, 1.01, -.75, 2.43, .26, 1.21);
+    part(root, 'facet', velvet, 0, 1.16, -.71, 1.21, .192, .58);
+    part(root, 'square', cedar, 0, 1.32, -1.94, 2.68, 1.20, .17).rotation.x = -.14;
+    part(root, 'facet', wine, 0, 1.53, -1.80, 1.19, .55, .18).rotation.x = -.17;
+    part(root, 'square', gold, 0, 1.92, -2.005, 2.65, .106, .18);
+
+    // Front fallboard and a tied blanket behind the seat.
+    part(root, 'square', red, 0, 1.07, 1.87, 2.19, .87, .137).rotation.x = .19;
+    part(root, 'square', gold, 0, 1.53, 1.922, 2.23, .097, .22);
+    part(root, 'gem', 0xffdaaa, 0, 1.22, 1.955, .219, .196, .078);
+    bone(root, 0x8c91b6, v(-.91,1.16,-2.20), v(.93,1.16,-2.20), .254, 'cylinder');
+    for (const x of [-.53,.49]) {
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(.251,.042,5,12), material(0xd1a072));
+      strap.rotation.y = Math.PI / 2;
+      strap.position.set(x,1.17,-2.20);
+      root.add(strap);
+    }
+    part(root, 'facet', 0xb2b7d4, -.88, 1.16, -2.19, .11, .247, .241);
+    return root;
+  }
+
+  function animateChristoph(model, elapsed, travel, delta) {
+    const {body, head, scarf, arms, legs} = model.userData;
+    const pace = Math.min(travel / Math.max(delta, .001) / 14, 1);
+    model.userData.gait += travel * 1.08;
+    const stride = Math.sin(model.userData.gait);
+    body.position.y = Math.abs(stride) * .10 * pace;
+    body.rotation.z = stride * .045 * pace;
+    head.rotation.y = Math.sin(elapsed * 1.19) * (.12 - pace*.07);
+    scarf.rotation.x = .12 + .53 * pace + Math.sin(elapsed * 6.4) * (.05 + pace*.07);
+    arms.forEach((arm, index) => { arm.rotation.x = stride * .56 * pace * (index ? -1 : 1); });
+    legs.forEach((leg, index) => { leg.rotation.x = stride * .56 * pace * (index ? 1 : -1); });
+  }
+
+  function animateSven(model, elapsed, travel, delta) {
+    const {body, head, tail, legs} = model.userData;
+    const pace = Math.min(travel / Math.max(delta, .001) / 15, 1);
+    model.userData.gait += travel * 1.25;
+    const gait = model.userData.gait;
+    body.position.y = Math.abs(Math.sin(gait)) * .155 * pace;
+    body.rotation.x = Math.sin(gait * 2) * .032 * pace;
+    head.rotation.x = Math.sin(elapsed * 2.9) * .055 - .072 * pace;
+    head.rotation.y = Math.sin(elapsed * 1.67) * (.13 - .08 * pace);
+    tail.rotation.y = Math.sin(elapsed * 4.1) * (.11 + .09 * pace);
+    legs.forEach(({thigh,hock}, index) => {
+      const swing = Math.sin(gait + (index === 0 || index === 3 ? 0 : Math.PI));
+      thigh.rotation.x = swing * .56 * pace;
+      hock.rotation.x = Math.max(0, swing) * .61 * pace;
+    });
+  }
+
+  const models = {princess: () => humanoid(false), hans: (giant) => humanoid(true, giant), unicorn, dragon, christoph, sven, sleigh};
+  return {models, animateUnicorn, animateDragon, animateChristoph, animateSven, material, part, bone, panel, v};
 })();

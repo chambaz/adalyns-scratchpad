@@ -10,7 +10,7 @@ const RescueUI = (() => {
     const objectives = [
       ['keyCollected','Moon Key'], ['unicornFreed','Unicorn'], ['dragonFreed','Dragon'],
     ];
-    const allies = [['christophJoined','Christoph'], ['svenJoined','Sven'], ['sledFound','Sled']];
+    const allies = [['christophJoined','Christoph'], ['svenJoined','Sven'], ['sledFound','Sleigh']];
     const goalMarkup = (list) => list.map(([id, label]) =>
       '<span class="goal" data-goal="' + id + '"><i></i>' + label + '</span>').join('');
 
@@ -45,7 +45,7 @@ const RescueUI = (() => {
       '<p><b>Follow the Moon Key marker.</b> Move with WASD or the arrows. Find the key, use Space at each cage, then head to the gate.</p>' +
       '<p><b>Watch Hans.</b> When the orange warning appears, dodge sideways with Shift. The frost dash recharges on its own.</p>' +
       '<p><b>Take to the air.</b> Press F to ride after freeing the unicorn. Press F again over clear ground to land. Land before opening cages.</p>' +
-      (mountain?'<p><b>Look for friends.</b> Use Space to recruit Christoph and Sven, or pick up the sled for a speed boost.</p>':'') +
+      (mountain?'<p><b>Look for friends.</b> Use Space to recruit Christoph and Sven, or pick up the sleigh for a speed boost.</p>':'') +
       '<p class="guide-keys"><kbd>ESC</kbd> Pause <kbd>R</kbd> Restart</p><button id="guide-done" class="primary" type="button">Got It</button></dialog>');
 
     const byId = (name) => document.getElementById(name);
