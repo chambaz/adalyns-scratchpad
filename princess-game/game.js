@@ -1,9 +1,8 @@
 const canvas = document.getElementById("game");
-const hud = document.getElementById("hud");
 const screenFx = document.getElementById("screen-fx");
+const adventure = RescueUI.mount(false);
 
 const TILE = 6;
-const WALL_HEIGHT = 6.5;
 const MAP = [
   "##############################",
   "#..........#....k...........#",
@@ -44,53 +43,60 @@ const state = {
   unicornFreed: false,
   dragonFreed: false,
   gameState: "playing",
-  message: "Explore the enchanted forest and find the Moon Key.",
-  messageTimer: 0,
+  message: "Follow the marker to find the Moon Key.",
+  messageTimer: 5,
   princessFacing: 0,
-  hansFacing: Math.PI,
-  hansPatrolIndex: 0,
   lastGameState: "playing",
   ridingUnicorn: false,
   flightHeight: 0
 };
 
+function forestPosition(marker) {
+  const row = MAP.findIndex((line) => line.includes(marker));
+  const col = MAP[row].indexOf(marker);
+  return new THREE.Vector3((col + .5) * TILE, 0, (row + .5) * TILE);
+}
+
 const initialSpawns = {
-  player: new THREE.Vector3(3.5 * TILE, 0, 15.5 * TILE),
-  hans: new THREE.Vector3(16.5 * TILE, 0, 14.5 * TILE),
-  unicorn: new THREE.Vector3(22.5 * TILE, 0, 10.5 * TILE),
-  dragon: new THREE.Vector3(25.5 * TILE, 0, 10.5 * TILE)
+  player: forestPosition("s"),
+  hans: forestPosition("h"),
+  unicorn: forestPosition("u"),
+  dragon: forestPosition("d"),
 };
 
+let patrolIndex = 0;
 const patrolPoints = [
-  new THREE.Vector3(16.5 * TILE, 0, 14.5 * TILE),
-  new THREE.Vector3(24.5 * TILE, 0, 14.5 * TILE),
-  new THREE.Vector3(24.5 * TILE, 0, 9.5 * TILE),
-  new THREE.Vector3(18.5 * TILE, 0, 9.5 * TILE)
+  initialSpawns.hans,
+  forestPosition("e"),
+  new THREE.Vector3(27.5 * TILE, 0, 11.5 * TILE),
+  new THREE.Vector3(20.5 * TILE, 0, 11.5 * TILE),
 ];
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+const renderer = adventure.renderer();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#8ec5ff");
-scene.fog = new THREE.Fog("#8ec5ff", 85, 215);
+scene.background = new THREE.Color("#768daa");
+scene.fog = new THREE.Fog("#768daa", 51, 145);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(47, canvas.clientWidth / canvas.clientHeight, 0.1, 500);
 camera.position.set(initialSpawns.player.x, 36, initialSpawns.player.z + 22);
 
 const world = new THREE.Group();
 scene.add(world);
 
-const princess = createPrincess();
-const hans = createHans();
-const unicorn = createUnicorn();
-const dragon = createDragon();
+const princess = RescueArt.models.princess();
+const hans = RescueArt.models.hans(false);
+const unicorn = RescueArt.models.unicorn();
+const dragon = RescueArt.models.dragon();
 const moonKey = createMoonKey();
-const moonGate = createMoonGate();
+const moonGate = RescueScenery.gate(1);
 const fireworks = createFireworksSystem();
 const defeatJail = createDefeatJailScene();
 
@@ -114,17 +120,34 @@ dragonAnchor.position.copy(initialSpawns.dragon);
 dragonAnchor.add(dragon);
 world.add(dragonAnchor);
 
-moonKey.position.set(16.5 * TILE, 3.2, 1.5 * TILE);
+moonKey.position.copy(forestPosition("k")).setY(3.2);
 world.add(moonKey);
 
-moonGate.position.set(28 * TILE, 0, 15.5 * TILE);
+moonGate.position.copy(forestPosition("e"));
 world.add(moonGate);
 world.add(fireworks.points);
 world.add(defeatJail);
 
-setupLights();
+const blockedByScenery = (x, z) => hitsBlockingTile(x, z, 1.54);
+const routes = RescuePlay.navigator({ left: 0, top: 0, cols: MAP[0].length, rows: MAP.length, step: TILE }, blockedByScenery);
+const guard = RescuePlay.guard({ patrolSpeed: 8.5, chaseSpeed: 11.2, notice: 37, reach: 9.7, windup: .75, dashTime: .29, dashSpeed: 28, recovery: .95, grab: 2.95, cone: .64 }, routes);
+const frostDash = RescuePlay.dash();
+const warning = RescueScenery.aura(0xf68659, 9.7, .64);
+const beacon = RescueScenery.beacon(0xffdf98);
+const floating = RescueScenery.flakes(WORLD_WIDTH / 2, WORLD_DEPTH / 2, WORLD_WIDTH + 8, WORLD_DEPTH + 8, false);
+const followLight = RescueScenery.lights(scene, false);
+world.add(warning.group, beacon.group, floating.dust);
 buildWorld();
-updateHud();
+adventure.connect({
+  reset: resetGame,
+  interact: interactAtCages,
+  ride: toggleUnicornRide,
+  move: (key, held) => held ? input.add(key) : input.delete(key),
+  clear: () => input.clear(),
+  start: () => audioState.unlock(),
+});
+new ResizeObserver(onResize).observe(canvas.parentElement);
+
 
 window.addEventListener("resize", onResize);
 window.addEventListener("keydown", onKeyDown);
@@ -134,37 +157,32 @@ window.addEventListener("pointermove", onPointerMove);
 animate();
 
 function onResize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  camera.aspect = width / height;
+  camera.fov = camera.aspect < 1 ? 49 : 45;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(width, height, false);
 }
 
 function onPointerMove(event) {
-  pointer.x = event.clientX / window.innerWidth - 0.5;
-  pointer.y = event.clientY / window.innerHeight - 0.5;
+  const bounds = canvas.getBoundingClientRect();
+  pointer.x = clamp((event.clientX - bounds.left) / bounds.width - .5, -.5, .5);
+  pointer.y = clamp((event.clientY - bounds.top) / bounds.height - .5, -.5, .5);
 }
 
 function onKeyDown(event) {
   const key = event.key.toLowerCase();
+  if (!adventure.keyboard(event, key)) return;
   audioState.unlock();
   input.add(key);
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
     event.preventDefault();
   }
-
-  if (key === " ") {
-    tryRescue("unicorn");
-    tryRescue("dragon");
-  }
-
-  if (key === "f") {
-    toggleUnicornRide();
-  }
-
-  if (key === "r") {
-    resetGame();
-  }
+  if (event.repeat) return;
+  if (key === " ") interactAtCages();
+  if (key === "f") toggleUnicornRide();
 }
 
 function onKeyUp(event) {
@@ -174,7 +192,8 @@ function onKeyUp(event) {
 function animate() {
   requestAnimationFrame(animate);
 
-  const delta = Math.min(clock.getDelta(), 0.033);
+  const delta = Math.min(clock.getDelta(), 0.055);
+  if (!adventure.active) return;
   const elapsed = clock.elapsedTime;
 
   update(delta, elapsed);
@@ -197,13 +216,15 @@ function update(delta, elapsed) {
     updatePlayer(delta, elapsed);
     updateHans(delta, elapsed);
     updateCompanions(elapsed);
-    checkGoalTriggers();
+    if (state.gameState === "playing") checkGoalTriggers();
   } else {
     updateCompanions(elapsed);
   }
 
   updateCamera(delta);
-  updateHud();
+  followLight(playerAnchor.position);
+  floating.tick(delta);
+  updateHud(elapsed);
 }
 
 function updateStateTransitions() {
@@ -220,6 +241,7 @@ function updateStateTransitions() {
   }
 
   state.lastGameState = state.gameState;
+  if (state.gameState !== "playing") adventure.show(state.gameState);
 }
 
 function updatePlayer(delta, elapsed) {
@@ -233,13 +255,14 @@ function updatePlayer(delta, elapsed) {
 
   const moving = moveX !== 0 || moveZ !== 0;
   const flying = state.ridingUnicorn;
+  const burst = frostDash.tick(delta, moving && !flying && input.has("shift"));
 
   if (moving) {
     const length = Math.hypot(moveX, moveZ);
     moveX /= length;
     moveZ /= length;
 
-    const speed = flying ? 24 : 16;
+    const speed = flying ? 24 : 16 * burst;
     const nextPosition = playerAnchor.position.clone();
     nextPosition.x += moveX * speed * delta;
     nextPosition.z += moveZ * speed * delta;
@@ -260,7 +283,7 @@ function updatePlayer(delta, elapsed) {
   playerAnchor.position.y = state.flightHeight;
 
   if (flying) {
-    princess.position.set(0, 4.9, -0.25);
+    princess.position.set(0, -.83, 0);
     princess.rotation.x = -0.22;
     unicornAnchor.position.set(playerAnchor.position.x, playerAnchor.position.y - 2.2, playerAnchor.position.z);
     unicornAnchor.rotation.y = state.princessFacing;
@@ -274,7 +297,7 @@ function updatePlayer(delta, elapsed) {
 
   const tile = tileAtWorld(playerAnchor.position.x, playerAnchor.position.z);
   const currentCell = MAP[tile.row] && MAP[tile.row][tile.col];
-  if (currentCell === "k" && !state.keyCollected) {
+  if (currentCell === "k" && !state.keyCollected && !flying && playerAnchor.position.y < 2) {
     state.keyCollected = true;
     moonKey.visible = false;
     setMessage("Princess Adalyn found the Moon Key.", 3);
@@ -283,34 +306,31 @@ function updatePlayer(delta, elapsed) {
 }
 
 function updateHans(delta, elapsed) {
-  const rescueCount = Number(state.unicornFreed) + Number(state.dragonFreed);
-  const chaseDistance = rescueCount > 0 ? 52 : 34;
-  const speed = 9 + rescueCount * 2.3;
-  const chasing = hansAnchor.position.distanceTo(playerAnchor.position) < chaseDistance;
-  const target = chasing ? playerAnchor.position : patrolPoints[state.hansPatrolIndex];
-
-  const toTarget = target.clone().sub(hansAnchor.position);
-  const planarDistance = Math.hypot(toTarget.x, toTarget.z);
-
-  if (!chasing && planarDistance < 2) {
-    state.hansPatrolIndex = (state.hansPatrolIndex + 1) % patrolPoints.length;
-  } else if (planarDistance > 0.001) {
-    toTarget.normalize();
-    const nextPosition = hansAnchor.position.clone();
-    nextPosition.x += toTarget.x * speed * delta;
-    nextPosition.z += toTarget.z * speed * delta;
-    moveWithCollision(hansAnchor, nextPosition, 1.35);
-
-    const targetYaw = Math.atan2(toTarget.x, toTarget.z);
-    state.hansFacing = rotateToward(state.hansFacing, targetYaw, delta * 8);
+  if (state.gameState !== "playing") {
+    warning.group.visible = false;
+    return;
   }
 
-  hans.rotation.y = state.hansFacing;
-  animateHans(hans, elapsed, planarDistance > 0.001);
+  const patrolTarget = patrolPoints[patrolIndex];
+  if (RescuePlay.distance(hansAnchor.position, patrolTarget) < 1.2) {
+    patrolIndex = (patrolIndex + 1) % patrolPoints.length;
+  }
+  const rescues = Number(state.unicornFreed) + Number(state.dragonFreed);
+  const grounded = !state.ridingUnicorn && playerAnchor.position.y < 2.5;
+  const caught = guard.update(delta, hansAnchor.position, playerAnchor.position, patrolTarget, rescues, grounded,
+    (x, z) => moveWithCollision(hansAnchor, {x, z}, 1.3));
 
-  if (playerAnchor.position.y < 3 && hansAnchor.position.distanceTo(playerAnchor.position) < 2.2) {
+  hans.rotation.y = guard.facing;
+  animateHans(hans, elapsed, guard.moving);
+  hans.userData.body.rotation.x = guard.phase === "lunge" ? .21 : guard.phase === "windup" ? -.13 : 0;
+  warning.group.visible = guard.red;
+  warning.group.position.set(hansAnchor.position.x, .10, hansAnchor.position.z);
+  warning.group.rotation.y = guard.facing;
+  warning.group.scale.setScalar(guard.phase === "lunge" ? .48 : 1);
+  warning.mesh.material.opacity = guard.phase === "lunge" ? .58 : .28 + (.84 - guard.timer) * .26;
+  if (caught) {
     state.gameState = "lost";
-    state.message = "Prince Hans caught Adalyn. Press R to try again.";
+    state.message = "Prince Hans caught Adalyn.";
   }
 }
 
@@ -318,8 +338,8 @@ function updateCompanions(elapsed) {
   updateFollower(unicornAnchor, -4.4, -3.2, elapsed, state.unicornFreed && !state.ridingUnicorn, 0.95);
   updateFollower(dragonAnchor, 4.2, -4.2, elapsed, state.dragonFreed, 1.1);
 
-  animateUnicorn(unicorn, elapsed, state.unicornFreed || state.ridingUnicorn, state.ridingUnicorn);
-  animateDragon(dragon, elapsed, state.dragonFreed);
+  RescueArt.animateUnicorn(unicorn, elapsed, state.unicornFreed || state.ridingUnicorn, state.ridingUnicorn);
+  RescueArt.animateDragon(dragon, elapsed, state.dragonFreed);
 }
 
 function updateFollower(anchor, offsetX, offsetZ, elapsed, enabled, hoverAmount) {
@@ -327,10 +347,10 @@ function updateFollower(anchor, offsetX, offsetZ, elapsed, enabled, hoverAmount)
     return;
   }
 
-  const behind = new THREE.Vector3(Math.sin(state.princessFacing), 0, Math.cos(state.princessFacing));
+  const forward = new THREE.Vector3(Math.sin(state.princessFacing), 0, Math.cos(state.princessFacing));
   const side = new THREE.Vector3(Math.cos(state.princessFacing), 0, -Math.sin(state.princessFacing));
   const target = playerAnchor.position.clone()
-    .add(behind.multiplyScalar(-offsetZ))
+    .add(forward.multiplyScalar(offsetZ))
     .add(side.multiplyScalar(offsetX));
 
   anchor.position.lerp(target, 0.08);
@@ -339,8 +359,7 @@ function updateFollower(anchor, offsetX, offsetZ, elapsed, enabled, hoverAmount)
 }
 
 function checkGoalTriggers() {
-  const gatePosition = new THREE.Vector3(28 * TILE, 0, 15.5 * TILE);
-  if (state.unicornFreed && state.dragonFreed && playerAnchor.position.distanceTo(gatePosition) < 4.5) {
+  if (state.unicornFreed && state.dragonFreed && playerAnchor.position.distanceTo(moonGate.position) < 4.5) {
     state.gameState = "won";
     state.message = "Princess Adalyn escaped with her unicorn and dragon!";
   }
@@ -350,7 +369,7 @@ function updateCamera(delta) {
   const swayX = pointer.x * 5;
   const swayZ = pointer.y * 4;
   const flightBoost = state.ridingUnicorn ? 8 : 0;
-  const target = new THREE.Vector3(playerAnchor.position.x + swayX, 34 + flightBoost, playerAnchor.position.z + 24 + swayZ + flightBoost * 0.4);
+  const target = new THREE.Vector3(playerAnchor.position.x + swayX, 27 + flightBoost, playerAnchor.position.z + 19 + swayZ + flightBoost * 0.4);
   if (effectsState.overlayMode === "defeat" || effectsState.overlayMode === "steady-defeat") {
     target.x += (Math.random() - 0.5) * effectsState.cameraShake;
     target.y += (Math.random() - 0.5) * effectsState.cameraShake * 0.7;
@@ -359,7 +378,8 @@ function updateCamera(delta) {
   camera.position.lerp(target, 1 - Math.exp(-delta * 3.6));
 
   const lookAtTarget = playerAnchor.position.clone();
-  lookAtTarget.y = state.ridingUnicorn ? 9.5 : 5.5;
+  lookAtTarget.y = state.ridingUnicorn ? 8 : 2.6;
+  lookAtTarget.z -= 3.9;
   lookAtTarget.x += swayX * 0.4;
   lookAtTarget.z += swayZ * 0.2;
   camera.lookAt(lookAtTarget);
@@ -376,13 +396,27 @@ function animateEnvironment(elapsed) {
     aura.material.opacity = 0.33 + Math.sin(elapsed * 2.2) * 0.08;
   }
 
-  const waterTiles = world.userData.waterTiles || [];
+  const waterTiles = world.userData.waterTiles;
   for (let index = 0; index < waterTiles.length; index += 1) {
     const water = waterTiles[index];
-    water.material.emissiveIntensity = 0.35 + Math.sin(elapsed * 1.8 + water.position.x * 0.14) * 0.08;
+    water.material.emissiveIntensity = 0.23 + Math.sin(elapsed * 1.8 + index * .41) * 0.045;
   }
 
   updateFireworks(elapsed);
+}
+
+function interactAtCages() {
+  if (state.gameState !== "playing") return;
+  if (playerAnchor.position.y > 2 || state.ridingUnicorn) {
+    setMessage("Land beside a cage to open it.", 2);
+    return;
+  }
+  if (!state.keyCollected) {
+    setMessage("Find the Moon Key before opening the cages.", 2.5);
+    return;
+  }
+  tryRescue("unicorn");
+  tryRescue("dragon");
 }
 
 function tryRescue(target) {
@@ -390,14 +424,9 @@ function tryRescue(target) {
     return;
   }
 
-  if (!state.keyCollected) {
-    setMessage("The Moon Key is hidden somewhere in the forest.", 2.5);
-    return;
-  }
-
   const anchor = target === "unicorn" ? unicornAnchor : dragonAnchor;
   const alreadyFreed = target === "unicorn" ? state.unicornFreed : state.dragonFreed;
-  if (alreadyFreed || playerAnchor.position.distanceTo(anchor.position) > 5.2) {
+  if (alreadyFreed || playerAnchor.position.distanceTo(anchor.position) > 6.3) {
     return;
   }
 
@@ -417,6 +446,10 @@ function toggleUnicornRide() {
   if (!state.unicornFreed || state.gameState !== "playing") {
     return;
   }
+  if (state.ridingUnicorn && hitsBlockingTile(playerAnchor.position.x, playerAnchor.position.z, 1.25)) {
+    setMessage("Fly over clear ground before landing.", 2.2);
+    return;
+  }
   state.ridingUnicorn = !state.ridingUnicorn;
   if (state.ridingUnicorn) {
     setMessage("Princess Adalyn rides the unicorn. Fly over the forest.", 3.4);
@@ -427,15 +460,17 @@ function toggleUnicornRide() {
 }
 
 function resetGame() {
+  guard.reset(Math.PI);
+  frostDash.reset();
+  warning.group.visible = false;
+  hans.userData.body.rotation.x = 0;
   state.keyCollected = false;
   state.unicornFreed = false;
   state.dragonFreed = false;
   state.gameState = "playing";
-  state.message = "Explore the enchanted forest and find the Moon Key.";
-  state.messageTimer = 0;
+  state.message = "Follow the marker to find the Moon Key.";
+  state.messageTimer = 5;
   state.princessFacing = 0;
-  state.hansFacing = Math.PI;
-  state.hansPatrolIndex = 0;
   state.lastGameState = "playing";
   state.ridingUnicorn = false;
   state.flightHeight = 0;
@@ -458,7 +493,9 @@ function resetGame() {
   princess.rotation.x = 0;
   princess.position.set(0, 0.2, 0);
   resetPrincessPose(princess);
-  hans.rotation.y = Math.PI;
+  camera.position.set(playerAnchor.position.x, 32, playerAnchor.position.z + 23);
+  hans.rotation.set(0, Math.PI, 0);
+  patrolIndex = 0;
   moonKey.visible = true;
   unicornAnchor.userData.cage.visible = true;
   dragonAnchor.userData.cage.visible = true;
@@ -468,23 +505,18 @@ function resetGame() {
   screenFx.style.opacity = "0";
 }
 
-function updateHud() {
-  const goals = [
-    state.keyCollected ? "Moon Key found" : "Find the Moon Key",
-    state.unicornFreed ? "Unicorn rescued" : "Rescue the unicorn",
-    state.dragonFreed ? "Dragon rescued" : "Rescue the dragon"
-  ].join(" • ");
-
-  const status = state.message || (state.gameState === "playing"
-    ? "Move with WASD or arrows. Press Space beside the cages. Press F to ride the unicorn after rescue. Press R to restart."
-    : state.message);
-
-  hud.innerHTML = [
-    '<span class="hud__title">Princess Adalyn\'s Enchanted Rescue V2</span>',
-    `<span class="hud__goals">${goals}</span>`,
-    `<span class="hud__status">${status}</span>`,
-    '<span class="hud__hint">Three.js/WebGL 3D build with dynamic lighting, shadows, angled camera follow, and stylized 3D characters.</span>'
-  ].join("");
+function updateHud(elapsed) {
+  const objective = !state.keyCollected ? {label: "Moon Key", position: moonKey.position} :
+    !state.unicornFreed ? {label: "Unicorn", position: unicornAnchor.position} :
+    !state.dragonFreed ? {label: "Dragon", position: dragonAnchor.position} :
+    {label: "Moon Gate", position: moonGate.position};
+  beacon.group.visible = state.gameState === "playing";
+  beacon.group.position.set(objective.position.x, .10, objective.position.z);
+  beacon.ring.material.opacity = .56 + Math.sin(elapsed * 3.8) * .19;
+  beacon.shard.position.y = 5.7 + Math.sin(elapsed * 2.7) * .32;
+  beacon.shard.rotation.y = elapsed * 1.65;
+  camera.updateMatrixWorld();
+  adventure.update(state, objective, playerAnchor.position, camera, guard.red, frostDash.charge);
 }
 
 function setMessage(text, duration) {
@@ -538,263 +570,37 @@ function rotateToward(current, target, amount) {
   return current + diff * Math.min(1, amount);
 }
 
-function setupLights() {
-  const hemi = new THREE.HemisphereLight("#d8f1ff", "#2f5f42", 1.85);
-  scene.add(hemi);
-
-  const sun = new THREE.DirectionalLight("#fff2d9", 2.9);
-  sun.position.set(45, 70, 28);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -110;
-  sun.shadow.camera.right = 110;
-  sun.shadow.camera.top = 110;
-  sun.shadow.camera.bottom = -110;
-  sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 180;
-  scene.add(sun);
-
-  const fill = new THREE.PointLight("#ff9adf", 0.9, 90, 2);
-  fill.position.set(18, 18, 20);
-  scene.add(fill);
-
-  const moonGlow = new THREE.PointLight("#ffe993", 1.8, 55, 2);
-  moonGlow.position.set(moonGate.position.x, 7, moonGate.position.z);
-  scene.add(moonGlow);
-}
-
 function buildWorld() {
-  const groundGeometry = new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_DEPTH, 1, 1);
-  const groundMaterial = new THREE.MeshStandardMaterial({ color: "#5f9c65", roughness: 0.98, metalness: 0.02 });
-  const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.set(WORLD_WIDTH / 2, 0, WORLD_DEPTH / 2);
-  ground.receiveShadow = true;
-  world.add(ground);
-
+  RescueScenery.forest(world, MAP, TILE);
+  const paths = [
+    [[1.6,15.1],[5,15],[11,15],[16,15],[16,13.6],[16,12.1],[19.2,12]],
+    [[16,15],[21.5,15],[25,15],[26.2,14.3],[26.8,12],[26,11],[22.6,11],[20.5,11]],
+    [[25.3,10.6],[25,8.7],[25,6.8],[23,6.8],[22,6.4],[22,3.35],[19,3.1],[18.5,1.8],[16.3,1]],
+    [[2.6,3],[6,3],[9,3],[11,3],[12.7,2.6]],
+  ];
+  for (const path of paths) {
+    RescueScenery.trail(world, path.map(([col,row])=>[(col+.5)*TILE,(row+.5)*TILE]), 1.65, false);
+  }
   const waterTiles = [];
   world.userData.waterTiles = waterTiles;
-
-  for (let row = 0; row < MAP.length; row += 1) {
-    for (let col = 0; col < MAP[row].length; col += 1) {
-      const cell = MAP[row][col];
-      const x = col * TILE + TILE / 2;
-      const z = row * TILE + TILE / 2;
-
-      const base = createGroundPatch(cell, row, col);
-      base.position.set(x, 0.01, z);
-      world.add(base);
-
-      if (cell === "#") {
-        const wall = createWallBlock();
-        wall.position.set(x, WALL_HEIGHT / 2, z);
-        world.add(wall);
-      }
-
-      if (cell === "f") {
-        const tree = createTree();
-        tree.position.set(x + randomSpread(col, row, 1.1), 0, z + randomSpread(row, col, 1.1));
-        tree.rotation.y = seeded(row, col) * Math.PI * 2;
-        world.add(tree);
-      }
-
-      if (cell === "t") {
-        const flowers = createFlowerPatch();
-        flowers.position.set(x, 0.03, z);
-        world.add(flowers);
-      }
-
-      if (cell === "~") {
-        const water = createWaterTile();
-        water.position.set(x, 0.06, z);
-        world.add(water);
-        waterTiles.push(water);
-      }
-
-      if (cell === "u") {
-        unicornAnchor.userData.cage = createCage();
-        unicornAnchor.userData.cage.position.set(0, 1.7, 0);
-        unicornAnchor.add(unicornAnchor.userData.cage);
-      }
-
-      if (cell === "d") {
-        dragonAnchor.userData.cage = createCage();
-        dragonAnchor.userData.cage.position.set(0, 1.9, 0);
-        dragonAnchor.add(dragonAnchor.userData.cage);
-      }
-    }
-  }
-
-  addForestEdges();
-}
-
-function createGroundPatch(cell, row, col) {
-  const geometry = new THREE.BoxGeometry(TILE, 0.12, TILE);
-  const color = cell === "#" ? "#798290" : (row + col) % 2 === 0 ? "#67a86d" : "#5a9a61";
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.98, metalness: 0.01 });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function createWallBlock() {
-  const group = new THREE.Group();
-
-  const base = new THREE.Mesh(
-    new THREE.BoxGeometry(TILE, WALL_HEIGHT, TILE),
-    new THREE.MeshStandardMaterial({ color: "#77809a", roughness: 0.92, metalness: 0.06 })
-  );
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-
-  const top = new THREE.Mesh(
-    new THREE.BoxGeometry(TILE + 0.4, 0.5, TILE + 0.4),
-    new THREE.MeshStandardMaterial({ color: "#9aa4b8", roughness: 0.82, metalness: 0.04 })
-  );
-  top.position.y = WALL_HEIGHT / 2 + 0.22;
-  top.castShadow = true;
-  group.add(top);
-
-  return group;
-}
-
-function createTree() {
-  const group = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.45, 0.65, 2.8, 8),
-    new THREE.MeshStandardMaterial({ color: "#6a462b", roughness: 1 })
-  );
-  trunk.position.y = 1.4;
-  trunk.castShadow = true;
-  trunk.receiveShadow = true;
-  group.add(trunk);
-
-  const leafMaterial = new THREE.MeshStandardMaterial({ color: "#2f8d47", roughness: 0.95 });
-  const crown1 = new THREE.Mesh(new THREE.SphereGeometry(1.9, 14, 14), leafMaterial);
-  const crown2 = new THREE.Mesh(new THREE.SphereGeometry(1.5, 14, 14), leafMaterial);
-  const crown3 = new THREE.Mesh(new THREE.SphereGeometry(1.25, 14, 14), new THREE.MeshStandardMaterial({ color: "#49a55f", roughness: 0.95 }));
-  crown1.position.set(0, 3.7, 0);
-  crown2.position.set(-0.9, 3.2, 0.5);
-  crown3.position.set(0.9, 3.45, -0.3);
-  crown1.castShadow = true;
-  crown2.castShadow = true;
-  crown3.castShadow = true;
-  group.add(crown1, crown2, crown3);
-
-  return group;
-}
-
-function createFlowerPatch() {
-  const group = new THREE.Group();
-  const positions = [[-1.1, 0.2], [0.2, -0.8], [0.9, 0.7], [-0.4, 1]];
-
-  for (let index = 0; index < positions.length; index += 1) {
-    const position = positions[index];
-    const stem = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, 0.4, 5),
-      new THREE.MeshStandardMaterial({ color: "#5fa35e", roughness: 1 })
-    );
-    stem.position.set(position[0], 0.2, position[1]);
-    group.add(stem);
-
-    const blossom = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 8, 8),
-      new THREE.MeshStandardMaterial({ color: index % 2 === 0 ? "#ff90cc" : "#ffe27d", roughness: 0.85 })
-    );
-    blossom.position.set(position[0], 0.42, position[1]);
-    blossom.castShadow = true;
-    group.add(blossom);
-  }
-
-  return group;
-}
-
-function createWaterTile() {
-  const material = new THREE.MeshStandardMaterial({
-    color: "#72d9ff",
-    emissive: "#65b8e3",
-    emissiveIntensity: 0.35,
-    roughness: 0.18,
-    metalness: 0.12,
-    transparent: true,
-    opacity: 0.92
+  MAP.forEach((line, row) => {
+    [...line].forEach((cell, col) => {
+      if (cell !== "~") return;
+      const {root, surface} = RescueScenery.water(TILE, (col + .5) * TILE, (row + .5) * TILE);
+      world.add(root);
+      waterTiles.push(surface);
+    });
   });
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(TILE - 0.45, 0.22, TILE - 0.45), material);
-  mesh.receiveShadow = true;
-  return mesh;
+  for (const [anchor, height, width, depth] of [[unicornAnchor, 5.5, 5.5, 6.4], [dragonAnchor, 5.5, 6.9, 7.3]]) {
+    const cage = RescueScenery.cage(height, width, depth);
+    cage.position.y = height / 2;
+    anchor.userData.cage = cage;
+    anchor.add(cage);
+  }
 }
 
 function createCage() {
-  const group = new THREE.Group();
-  const barMaterial = new THREE.MeshStandardMaterial({ color: "#c8d1e2", roughness: 0.4, metalness: 0.8 });
-  const frame = new THREE.Mesh(
-    new THREE.BoxGeometry(4.6, 3.8, 4.6),
-    new THREE.MeshStandardMaterial({ color: "#4f5c70", roughness: 0.85, metalness: 0.15, transparent: true, opacity: 0.14 })
-  );
-  frame.castShadow = true;
-  frame.receiveShadow = true;
-  group.add(frame);
-
-  for (let index = -1.6; index <= 1.6; index += 0.8) {
-    const barA = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.9, 6), barMaterial);
-    barA.position.set(index, 0, -2.25);
-    barA.castShadow = true;
-    group.add(barA);
-
-    const barB = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.9, 6), barMaterial);
-    barB.position.set(index, 0, 2.25);
-    barB.castShadow = true;
-    group.add(barB);
-  }
-
-  for (let index = -1.6; index <= 1.6; index += 0.8) {
-    const sideA = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.9, 6), barMaterial);
-    sideA.rotation.z = Math.PI / 2;
-    sideA.position.set(-2.25, 0, index);
-    sideA.castShadow = true;
-    group.add(sideA);
-
-    const sideB = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.9, 6), barMaterial);
-    sideB.rotation.z = Math.PI / 2;
-    sideB.position.set(2.25, 0, index);
-    sideB.castShadow = true;
-    group.add(sideB);
-  }
-
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.16, 4.8), barMaterial);
-  roof.position.y = 1.95;
-  roof.castShadow = true;
-  group.add(roof);
-
-  const padlock = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.2), new THREE.MeshStandardMaterial({ color: "#f1c55e", roughness: 0.4, metalness: 0.9 }));
-  padlock.position.set(0, 0.5, 2.35);
-  group.add(padlock);
-
-  return group;
-}
-
-function createMoonGate() {
-  const group = new THREE.Group();
-
-  const aura = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.6, 2.9, 7.2, 28, 1, true),
-    new THREE.MeshBasicMaterial({ color: "#ffe67c", transparent: true, opacity: 0.34, side: THREE.DoubleSide })
-  );
-  aura.position.y = 3.6;
-  group.add(aura);
-  group.userData.aura = aura;
-
-  const portal = new THREE.Mesh(
-    new THREE.TorusGeometry(3.2, 0.35, 16, 48),
-    new THREE.MeshStandardMaterial({ color: "#fff7bf", emissive: "#ffe076", emissiveIntensity: 0.75, roughness: 0.35, metalness: 0.25 })
-  );
-  portal.rotation.x = Math.PI / 2;
-  portal.position.y = 3.4;
-  portal.castShadow = true;
-  group.add(portal);
-
-  return group;
+  return RescueScenery.cage(4.5, 4.9, 4.9);
 }
 
 function createFireworksSystem() {
@@ -957,275 +763,12 @@ function createDefeatJailScene() {
   return group;
 }
 
-function createPrincess() {
-  const group = new THREE.Group();
-
-  const skin = new THREE.MeshStandardMaterial({ color: "#f6d0b0", roughness: 0.92 });
-  const dress = new THREE.MeshStandardMaterial({ color: "#f483bd", roughness: 0.9 });
-  const hair = new THREE.MeshStandardMaterial({ color: "#d9b04f", roughness: 0.9 });
-  const crown = new THREE.MeshStandardMaterial({ color: "#f4d15c", roughness: 0.4, metalness: 0.7 });
-
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.4, 3.8, 14), dress);
-  body.position.y = 2.2;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
-
-  const bodice = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.8, 1.45, 14), new THREE.MeshStandardMaterial({ color: "#ffd3e7", roughness: 0.88 }));
-  bodice.position.y = 3.55;
-  bodice.castShadow = true;
-  group.add(bodice);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.78, 18, 18), skin);
-  head.position.y = 5.15;
-  head.castShadow = true;
-  group.add(head);
-
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.88, 18, 18), hair);
-  hairBack.position.set(0, 5.2, -0.16);
-  hairBack.scale.set(1.05, 1, 0.9);
-  hairBack.castShadow = true;
-  group.add(hairBack);
-
-  const hairFront = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.35, 0.8), hair);
-  hairFront.position.set(0, 5.48, 0.42);
-  hairFront.castShadow = true;
-  group.add(hairFront);
-
-  const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.22, 10), crown);
-  crownBand.position.y = 5.92;
-  crownBand.castShadow = true;
-  group.add(crownBand);
-
-  [-0.28, 0, 0.28].forEach((x) => {
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 6), crown);
-    spike.position.set(x, 6.16, 0);
-    spike.castShadow = true;
-    group.add(spike);
-  });
-
-  addLimb(group, skin, new THREE.Vector3(-1.05, 3.45, 0), Math.PI / 14, 1.9, true);
-  addLimb(group, skin, new THREE.Vector3(1.05, 3.45, 0), -Math.PI / 14, 1.9, true);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#f7c2dd", roughness: 0.95 }), new THREE.Vector3(-0.46, 0.72, 0), 0, 2.2, false);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#f7c2dd", roughness: 0.95 }), new THREE.Vector3(0.46, 0.72, 0), 0, 2.2, false);
-
-  group.position.y = 0.2;
-  group.userData.body = body;
-  group.userData.arms = group.children.filter((child) => child.userData.limbType === "arm");
-  group.userData.legs = group.children.filter((child) => child.userData.limbType === "leg");
-  return group;
-}
-
-function createHans() {
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: "#efc59e", roughness: 0.92 });
-  const suit = new THREE.MeshStandardMaterial({ color: "#6d36a0", roughness: 0.86 });
-  const cape = new THREE.MeshStandardMaterial({ color: "#6e1622", roughness: 0.88 });
-  const hair = new THREE.MeshStandardMaterial({ color: "#3a251b", roughness: 0.92 });
-
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 1.22, 4.2, 14), suit);
-  body.position.y = 2.35;
-  body.castShadow = true;
-  group.add(body);
-
-  const capeBack = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.5, 4.5, 14, 1, true, Math.PI * 0.1, Math.PI * 0.8), cape);
-  capeBack.position.set(0, 2.4, -0.54);
-  capeBack.rotation.y = Math.PI;
-  capeBack.castShadow = true;
-  group.add(capeBack);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.84, 18, 18), skin);
-  head.position.y = 5.32;
-  head.castShadow = true;
-  group.add(head);
-
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2), hair);
-  hairCap.position.set(0, 5.56, 0);
-  hairCap.castShadow = true;
-  group.add(hairCap);
-
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.78, 0.45, 12), new THREE.MeshStandardMaterial({ color: "#f0eaff", roughness: 0.82 }));
-  collar.position.y = 4.15;
-  group.add(collar);
-
-  addLimb(group, skin, new THREE.Vector3(-1.18, 3.7, 0), Math.PI / 10, 2.05, true);
-  addLimb(group, skin, new THREE.Vector3(1.18, 3.7, 0), -Math.PI / 10, 2.05, true);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#48256a", roughness: 0.94 }), new THREE.Vector3(-0.5, 0.8, 0), 0, 2.3, false);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#48256a", roughness: 0.94 }), new THREE.Vector3(0.5, 0.8, 0), 0, 2.3, false);
-
-  group.position.y = 0.15;
-  group.userData.body = body;
-  group.userData.arms = group.children.filter((child) => child.userData.limbType === "arm");
-  group.userData.legs = group.children.filter((child) => child.userData.limbType === "leg");
-  return group;
-}
-
-function createUnicorn() {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: "#fff8fb", roughness: 0.9 });
-  const maneMat = new THREE.MeshStandardMaterial({ color: "#8bd9ff", roughness: 0.84, emissive: "#7cc9ff", emissiveIntensity: 0.08 });
-  const hornMat = new THREE.MeshStandardMaterial({ color: "#f1d469", roughness: 0.3, metalness: 0.5 });
-
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.05, 2.25, 8, 18), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 2.2, 0);
-  body.castShadow = true;
-  group.add(body);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 1.5, 10), bodyMat);
-  neck.position.set(1.55, 3.05, 0);
-  neck.rotation.z = -Math.PI / 7;
-  neck.castShadow = true;
-  group.add(neck);
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 0.8), bodyMat);
-  head.position.set(2.15, 3.7, 0);
-  head.castShadow = true;
-  group.add(head);
-
-  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.5, 0.56), bodyMat);
-  snout.position.set(2.75, 3.45, 0);
-  snout.castShadow = true;
-  group.add(snout);
-
-  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.95, 8), hornMat);
-  horn.position.set(2.22, 4.45, 0);
-  horn.rotation.z = -Math.PI / 2.8;
-  horn.castShadow = true;
-  group.add(horn);
-
-  const mane = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.7, 0.3), maneMat);
-  mane.position.set(1.3, 3.7, -0.42);
-  mane.rotation.z = -Math.PI / 7;
-  group.add(mane);
-
-  addAnimalLeg(group, bodyMat, -1.1, -0.5, 0.2);
-  addAnimalLeg(group, bodyMat, -0.25, 0.5, 0.08);
-  addAnimalLeg(group, bodyMat, 0.8, -0.45, -0.05);
-  addAnimalLeg(group, bodyMat, 1.45, 0.45, 0.18);
-
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.16, 1.45, 8), maneMat);
-  tail.position.set(-2.3, 2.55, -0.1);
-  tail.rotation.z = Math.PI / 3.8;
-  tail.castShadow = true;
-  group.add(tail);
-
-  group.scale.setScalar(0.9);
-  group.userData.body = body;
-  group.userData.tail = tail;
-  group.userData.legs = group.children.filter((child) => child.userData.animalLeg);
-  return group;
-}
-
-function createDragon() {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: "#6ed28e", roughness: 0.88 });
-  const wingMat = new THREE.MeshStandardMaterial({ color: "#b6f0c6", roughness: 0.8, side: THREE.DoubleSide });
-  const hornMat = new THREE.MeshStandardMaterial({ color: "#d7ef9a", roughness: 0.66 });
-
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 2.8, 8, 18), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 2.5, 0);
-  body.castShadow = true;
-  group.add(body);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 1.7, 10), bodyMat);
-  neck.position.set(1.9, 3.4, 0);
-  neck.rotation.z = -Math.PI / 5;
-  neck.castShadow = true;
-  group.add(neck);
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1), bodyMat);
-  head.position.set(2.8, 4.05, 0);
-  head.castShadow = true;
-  group.add(head);
-
-  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.35, 0.8), new THREE.MeshStandardMaterial({ color: "#88e1a5", roughness: 0.9 }));
-  jaw.position.set(3.3, 3.68, 0);
-  group.add(jaw);
-
-  const wingL = createWing(wingMat);
-  wingL.position.set(-0.4, 3.6, 1.15);
-  wingL.rotation.z = Math.PI / 16;
-  group.add(wingL);
-
-  const wingR = createWing(wingMat);
-  wingR.position.set(-0.4, 3.6, -1.15);
-  wingR.rotation.z = -Math.PI / 16;
-  wingR.scale.z = -1;
-  group.add(wingR);
-
-  addAnimalLeg(group, bodyMat, -0.9, -0.62, 0.2, 2.2);
-  addAnimalLeg(group, bodyMat, 0.15, 0.62, 0.12, 2.2);
-  addAnimalLeg(group, bodyMat, 1.25, -0.65, -0.06, 2.2);
-  addAnimalLeg(group, bodyMat, 2.15, 0.62, 0.16, 2.2);
-
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.36, 3.8, 10), bodyMat);
-  tail.position.set(-2.8, 2.6, 0);
-  tail.rotation.z = Math.PI / 2.8;
-  tail.castShadow = true;
-  group.add(tail);
-
-  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.9, 6), hornMat);
-  tailTip.position.set(-4.2, 1.82, 0);
-  tailTip.rotation.z = Math.PI / 2.8;
-  tailTip.castShadow = true;
-  group.add(tailTip);
-
-  for (let index = 0; index < 4; index += 1) {
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.55, 6), hornMat);
-    spike.position.set(-1.4 + index * 1.2, 4.15 + index * 0.1, 0);
-    spike.rotation.z = Math.PI / 9;
-    spike.castShadow = true;
-    group.add(spike);
-  }
-
-  group.scale.setScalar(0.92);
-  group.userData.body = body;
-  group.userData.tail = tail;
-  group.userData.wings = [wingL, wingR];
-  group.userData.legs = group.children.filter((child) => child.userData.animalLeg);
-  return group;
-}
-
-function createWing(material) {
-  const wing = new THREE.Group();
-  const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 2.8, 6), new THREE.MeshStandardMaterial({ color: "#5fb67c", roughness: 0.9 }));
-  bone.rotation.z = Math.PI / 4;
-  bone.position.set(0.4, 0.4, 0);
-  wing.add(bone);
-
-  const membrane = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.7, 3, 1, true), material);
-  membrane.rotation.z = -Math.PI / 2;
-  membrane.rotation.y = Math.PI / 2;
-  membrane.position.set(0.9, -0.25, 0);
-  membrane.castShadow = true;
-  wing.add(membrane);
-  return wing;
-}
-
-function addLimb(group, material, position, rotationZ, length, isArm) {
-  const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, length, 8), material);
-  limb.position.copy(position);
-  limb.rotation.z = rotationZ;
-  limb.castShadow = true;
-  limb.userData.limbType = isArm ? "arm" : "leg";
-  group.add(limb);
-}
-
-function addAnimalLeg(group, material, x, z, rotationZ, length) {
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, length == null ? 2.05 : length, 8), material);
-  leg.position.set(x, 1.1, z);
-  leg.rotation.z = rotationZ;
-  leg.castShadow = true;
-  leg.userData.animalLeg = true;
-  group.add(leg);
-}
-
 function animatePrincess(group, elapsed, moving, mounted) {
   const body = group.userData.body;
   const arms = group.userData.arms;
   const legs = group.userData.legs;
+  group.userData.cape.rotation.x = moving ? .33 + Math.sin(elapsed * 9) * .11 : .08;
+  group.userData.braid.rotation.z = moving ? Math.sin(elapsed * 9) * .09 : 0;
   const stride = moving ? Math.sin(elapsed * 10) * 0.45 : 0;
   body.rotation.z = mounted ? -0.14 : moving ? Math.sin(elapsed * 10) * 0.03 : 0;
 
@@ -1261,12 +804,12 @@ function resetPrincessPose(group) {
   const body = group.userData.body;
   const arms = group.userData.arms;
   const legs = group.userData.legs;
-  body.rotation.z = 0;
+  body.rotation.set(0, 0, 0);
   if (arms.length >= 2) {
     arms[0].rotation.x = 0;
     arms[1].rotation.x = 0;
-    arms[0].rotation.z = Math.PI / 14;
-    arms[1].rotation.z = -Math.PI / 14;
+    arms[0].rotation.z = .16;
+    arms[1].rotation.z = -.16;
   }
   if (legs.length >= 2) {
     legs[0].rotation.x = 0;
@@ -1292,34 +835,6 @@ function animateHans(group, elapsed, moving) {
   }
 }
 
-function animateUnicorn(group, elapsed, moving, flying) {
-  const body = group.userData.body;
-  const tail = group.userData.tail;
-  const legs = group.userData.legs;
-  body.position.y = 2.2 + Math.sin(elapsed * 5.2) * (flying ? 0.25 : moving ? 0.12 : 0.06);
-  tail.rotation.x = Math.sin(elapsed * 5) * 0.25;
-
-  legs.forEach((leg, index) => {
-    leg.rotation.x = flying ? 1.3 : Math.sin(elapsed * 8 + index) * (moving ? 0.28 : 0.1);
-  });
-}
-
-function animateDragon(group, elapsed, moving) {
-  const body = group.userData.body;
-  const tail = group.userData.tail;
-  const wings = group.userData.wings;
-  const legs = group.userData.legs;
-
-  body.position.y = 2.5 + Math.sin(elapsed * 4.6) * (moving ? 0.16 : 0.08);
-  tail.rotation.x = Math.sin(elapsed * 5.2) * 0.24;
-  wings[0].rotation.y = Math.sin(elapsed * 7.2) * 0.18;
-  wings[1].rotation.y = -Math.sin(elapsed * 7.2) * 0.18;
-
-  legs.forEach((leg, index) => {
-    leg.rotation.x = Math.sin(elapsed * 7.6 + index * 0.8) * (moving ? 0.24 : 0.08);
-  });
-}
-
 function triggerDefeatSequence() {
   if (effectsState.defeatTriggered) {
     return;
@@ -1329,7 +844,7 @@ function triggerDefeatSequence() {
   effectsState.overlayTimer = 3.6;
   effectsState.overlayStrength = 1;
   effectsState.fireworksStarted = false;
-  effectsState.cameraShake = 2.6;
+  effectsState.cameraShake = .7;
   resetFireworks();
   state.ridingUnicorn = false;
   state.flightHeight = 0;
@@ -1341,8 +856,7 @@ function triggerDefeatSequence() {
   princess.rotation.y = Math.PI;
   posePrincessSad(princess);
   hansAnchor.position.copy(defeatJail.position).add(new THREE.Vector3(7, 0, 4));
-  state.hansFacing = -Math.PI * 0.8;
-  hans.rotation.y = state.hansFacing;
+  hans.rotation.y = -Math.PI * .8;
   audioState.playDefeatCue();
 }
 
@@ -1364,7 +878,7 @@ function updateOverlay(delta, elapsed) {
 
   effectsState.overlayTimer = Math.max(0, effectsState.overlayTimer - delta);
   if (effectsState.overlayMode === "defeat") {
-    const flash = 0.65 + Math.abs(Math.sin(elapsed * 23)) * 0.55;
+    const flash = 0.65 + Math.abs(Math.sin(elapsed * 2.1)) * 0.55;
     screenFx.style.opacity = String(Math.min(1, flash));
     screenFx.style.background = `radial-gradient(circle at center, rgba(255, 0, 28, ${0.08 + flash * 0.18}), rgba(90, 0, 10, ${0.35 + flash * 0.22}), rgba(0, 0, 0, ${0.78 + flash * 0.12}))`;
     if (effectsState.overlayTimer === 0) {
@@ -1557,27 +1071,6 @@ function createAudioSystem() {
   return system;
 }
 
-function addForestEdges() {
-  for (let index = 0; index < 36; index += 1) {
-    const tree = createTree();
-    const onHorizontal = index % 2 === 0;
-    const x = onHorizontal ? (index / 36) * WORLD_WIDTH : (index % 4 < 2 ? 0 : WORLD_WIDTH);
-    const z = onHorizontal ? (index % 4 < 2 ? 0 : WORLD_DEPTH) : (index / 36) * WORLD_DEPTH;
-    tree.position.set(clamp(x + randomSpread(index, 1, 10), 3, WORLD_WIDTH - 3), 0, clamp(z + randomSpread(1, index, 10), 3, WORLD_DEPTH - 3));
-    tree.scale.setScalar(1.2 + seeded(index, 4) * 0.9);
-    world.add(tree);
-  }
-}
-
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
-}
-
-function seeded(a, b) {
-  const value = Math.sin(a * 127.1 + b * 311.7) * 43758.5453123;
-  return value - Math.floor(value);
-}
-
-function randomSpread(a, b, amount) {
-  return (seeded(a, b) - 0.5) * amount;
 }

@@ -1,6 +1,6 @@
 const canvas = document.getElementById("game");
-const hud = document.getElementById("hud");
 const screenFx = document.getElementById("screen-fx");
+const adventure = RescueUI.mount(true);
 
 const WORLD_SIZE = 260;
 const input = new Set();
@@ -9,10 +9,9 @@ const pointer = new THREE.Vector2();
 
 const state = {
   gameState: "playing",
-  message: "Find Christoph, Sven, the sled, and the Moon Key. Then free the unicorn and dragon.",
-  messageTimer: 0,
+  message: "Follow the marker to find the Moon Key.",
+  messageTimer: 5,
   facing: 0,
-  hansFacing: Math.PI,
   christophJoined: false,
   svenJoined: false,
   sledFound: false,
@@ -46,34 +45,34 @@ const positions = {
 
 const obstacles = [];
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+const renderer = adventure.renderer();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.35));
+renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .96;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#a8d0ff");
-scene.fog = new THREE.Fog("#a8d0ff", 120, 280);
+scene.background = new THREE.Color("#b4c7e2");
+scene.fog = new THREE.Fog("#b4c7e2", 80, 220);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 600);
+const camera = new THREE.PerspectiveCamera(47, canvas.clientWidth / canvas.clientHeight, 0.1, 600);
 camera.position.set(positions.player.x, 36, positions.player.z + 30);
 
 const world = new THREE.Group();
 scene.add(world);
 
-const princess = createPrincess();
+const princess = RescueArt.models.princess();
 const christoph = createChristoph();
 const sven = createSven();
-const unicorn = createUnicorn();
-const dragon = createDragon();
-const giantHans = createGiantHans();
+const unicorn = RescueArt.models.unicorn();
+const dragon = RescueArt.models.dragon();
+const giantHans = RescueArt.models.hans(true);
 const sled = createSled();
 const moonKey = createMoonKey();
 const fireworks = createFireworksSystem();
-
-canvas.focus();
 
 const playerAnchor = new THREE.Object3D();
 playerAnchor.position.copy(positions.player);
@@ -117,57 +116,72 @@ const castle = createCastle();
 castle.position.copy(positions.castle);
 world.add(castle);
 
-const unicornCage = createCage();
+const unicornCage = RescueScenery.cage(5.5, 5.6, 6.8);
 unicornCage.position.set(positions.unicorn.x, 3, positions.unicorn.z);
 world.add(unicornCage);
 
-const dragonCage = createCage();
+const dragonCage = RescueScenery.cage(5.6, 7.1, 7.4);
 dragonCage.position.set(positions.dragon.x, 3, positions.dragon.z);
 world.add(dragonCage);
 
-const escapeGate = createEscapeGate();
+const escapeGate = RescueScenery.gate(1.6);
 escapeGate.position.copy(positions.exit);
 world.add(escapeGate);
 
-setupLights();
+const blockedByScenery = (x, z) => hitsObstacle(x, z, 3.99);
+const routes = RescuePlay.navigator({ left: -130, top: -130, cols: 52, rows: 52, step: 5 }, blockedByScenery);
+const guard = RescuePlay.guard({ patrolSpeed: 8.7, chaseSpeed: 11.5, notice: 62, reach: 13.4, windup: .84, dashTime: .36, dashSpeed: 34, recovery: 1.16, grab: 5.8, cone: .67 }, routes);
+const frostDash = RescuePlay.dash();
+const warning = RescueScenery.aura(0xf68659, 13.4, .67);
+const beacon = RescueScenery.beacon(0xffdf98);
+const floating = RescueScenery.flakes(0, 0, 270, 270, true);
+const followLight = RescueScenery.lights(scene, true);
+world.add(warning.group, beacon.group, floating.dust);
 buildMountainWorld();
-updateHud();
+adventure.connect({
+  reset: resetLevel,
+  interact: interact,
+  ride: toggleUnicornRide,
+  move: (key, held) => held ? input.add(key) : input.delete(key),
+  clear: () => input.clear(),
+
+});
+new ResizeObserver(onResize).observe(canvas.parentElement);
+
 
 window.addEventListener("resize", onResize);
 document.addEventListener("keydown", onKeyDown);
 document.addEventListener("keyup", onKeyUp);
 window.addEventListener("pointermove", onPointerMove);
-window.addEventListener("pointerdown", () => canvas.focus());
 
 animate();
 
 function onResize() {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (!width || !height) return;
+  camera.aspect = width / height;
+  camera.fov = camera.aspect < 1 ? 49 : 45;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(width, height, false);
 }
 
 function onPointerMove(event) {
-  pointer.x = event.clientX / window.innerWidth - 0.5;
-  pointer.y = event.clientY / window.innerHeight - 0.5;
+  const bounds = canvas.getBoundingClientRect();
+  pointer.x = clamp((event.clientX - bounds.left) / bounds.width - .5, -.5, .5);
+  pointer.y = clamp((event.clientY - bounds.top) / bounds.height - .5, -.5, .5);
 }
 
 function onKeyDown(event) {
   const key = event.key.toLowerCase();
+  if (!adventure.keyboard(event, key)) return;
   input.add(key);
   if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
     event.preventDefault();
   }
-  if (key === " ") {
-    interact();
-  }
-  if (key === "f") {
-    toggleUnicornRide();
-  }
-  if (key === "r") {
-    resetLevel();
-  }
+  if (event.repeat) return;
+  if (key === " ") interact();
+  if (key === "f") toggleUnicornRide();
 }
 
 function onKeyUp(event) {
@@ -176,7 +190,8 @@ function onKeyUp(event) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const delta = Math.min(clock.getDelta(), 0.033);
+  const delta = Math.min(clock.getDelta(), 0.055);
+  if (!adventure.active) return;
   const elapsed = clock.elapsedTime;
   update(delta, elapsed);
   renderer.render(scene, camera);
@@ -191,7 +206,9 @@ function update(delta, elapsed) {
   updateEnvironment(elapsed);
   updateOverlay(delta, elapsed);
   updateCamera(delta);
-  updateHud();
+  followLight(playerAnchor.position);
+  floating.tick(delta);
+  updateHud(elapsed);
 }
 
 function updateStateTransitions(elapsed) {
@@ -201,7 +218,7 @@ function updateStateTransitions(elapsed) {
   if (state.gameState === "lost") {
     effectsState.overlayMode = "defeat";
     effectsState.overlayTimer = 4.2;
-    effectsState.cameraShake = 2.3;
+    effectsState.cameraShake = .7;
     screenFx.style.opacity = "1";
     screenFx.style.background = "radial-gradient(circle at center, rgba(255,0,0,0.28), rgba(0,0,0,0.86))";
   }
@@ -212,6 +229,7 @@ function updateStateTransitions(elapsed) {
     fireworks.lastSpawn = elapsed - 1;
   }
   state.lastGameState = state.gameState;
+  if (state.gameState !== "playing") adventure.show(state.gameState);
 }
 
 function updateMessage(delta) {
@@ -240,7 +258,8 @@ function updatePlayer(delta, elapsed) {
 
   const moving = moveX !== 0 || moveZ !== 0;
   const riding = state.ridingUnicorn;
-  const speed = riding ? 28 : state.sledFound ? 20 : 14;
+  const burst = frostDash.tick(delta, moving && !riding && input.has("shift"));
+  const speed = riding ? 27 : (state.sledFound ? 20 : 15) * burst;
 
   if (moving) {
     const len = Math.hypot(moveX, moveZ);
@@ -265,7 +284,7 @@ function updatePlayer(delta, elapsed) {
   playerAnchor.position.y = state.flightHeight;
 
   if (riding) {
-    princess.position.set(0, 5.3, -0.2);
+    princess.position.set(0, -.82, 0);
     princess.rotation.x = -0.18;
     unicornAnchor.position.copy(playerAnchor.position).add(new THREE.Vector3(0, -2.3, 0));
     unicornAnchor.rotation.y = state.facing;
@@ -280,7 +299,7 @@ function updatePlayer(delta, elapsed) {
     sled.visible = false;
   }
 
-  if (distanceXZ(playerAnchor.position, moonKey.position) < 4 && !state.keyCollected) {
+  if (!riding && playerAnchor.position.y < 2 && distanceXZ(playerAnchor.position, moonKey.position) < 4 && !state.keyCollected) {
     state.keyCollected = true;
     moonKey.visible = false;
     setMessage("The Moon Key is yours. Now hurry to the mountain prison.", 3.2);
@@ -289,6 +308,7 @@ function updatePlayer(delta, elapsed) {
   if (
     state.unicornFreed &&
     state.dragonFreed &&
+    !riding && playerAnchor.position.y < 2 &&
     distanceXZ(playerAnchor.position, positions.exit) < 7
   ) {
     state.gameState = "won";
@@ -304,40 +324,33 @@ function updateAllies(elapsed) {
 
   animateChristoph(christoph, elapsed, state.christophJoined && state.gameState === "playing");
   animateSven(sven, elapsed, state.svenJoined && state.gameState === "playing");
-  animateUnicorn(unicorn, elapsed, state.unicornFreed || state.ridingUnicorn, state.ridingUnicorn);
-  animateDragon(dragon, elapsed, state.dragonFreed);
+  RescueArt.animateUnicorn(unicorn, elapsed, state.unicornFreed || state.ridingUnicorn, state.ridingUnicorn);
+  RescueArt.animateDragon(dragon, elapsed, state.dragonFreed);
 }
 
 function updateHans(delta, elapsed) {
   if (state.gameState !== "playing") {
-    animateGiantHans(giantHans, elapsed, false);
+    warning.group.visible = false;
     return;
   }
 
-  const chaseDistance = state.dragonFreed || state.unicornFreed ? 82 : 58;
-  const speed = 6.5;
-  const chasing = distanceXZ(hansAnchor.position, playerAnchor.position) < chaseDistance;
   const patrolTarget = state.keyCollected ? positions.unicorn : positions.sled;
-  const target = chasing ? playerAnchor.position : patrolTarget;
-  const dx = target.x - hansAnchor.position.x;
-  const dz = target.z - hansAnchor.position.z;
-  const planarDistance = Math.hypot(dx, dz);
+  const rescues = Number(state.unicornFreed) + Number(state.dragonFreed);
+  const grounded = !state.ridingUnicorn && playerAnchor.position.y < 2.5;
+  const caught = guard.update(delta, hansAnchor.position, playerAnchor.position, patrolTarget, rescues, grounded,
+    (x, z) => moveEnemyWithCollisions({x, z}, 3.75));
 
-  if (planarDistance > 0.001) {
-    const next = hansAnchor.position.clone();
-    next.x += (dx / planarDistance) * speed * delta;
-    next.z += (dz / planarDistance) * speed * delta;
-    moveEnemyWithCollisions(next, 4.8);
-    const targetYaw = Math.atan2(dx / planarDistance, dz / planarDistance);
-    state.hansFacing = rotateToward(state.hansFacing, targetYaw, delta * 4);
-  }
-
-  giantHans.rotation.y = state.hansFacing;
-  animateGiantHans(giantHans, elapsed, planarDistance > 0.001);
-
-  if (!state.ridingUnicorn && distanceXZ(hansAnchor.position, playerAnchor.position) < 6.2) {
+  giantHans.rotation.y = guard.facing;
+  animateGiantHans(giantHans, elapsed, guard.moving);
+  giantHans.userData.body.rotation.x = guard.phase === "lunge" ? .21 : guard.phase === "windup" ? -.13 : 0;
+  warning.group.visible = guard.red;
+  warning.group.position.set(hansAnchor.position.x, .10, hansAnchor.position.z);
+  warning.group.rotation.y = guard.facing;
+  warning.group.scale.setScalar(guard.phase === "lunge" ? .48 : 1);
+  warning.mesh.material.opacity = guard.phase === "lunge" ? .58 : .28 + (.84 - guard.timer) * .26;
+  if (caught) {
     state.gameState = "lost";
-    state.message = "Giant Hans grabs Adalyn and throws her into the mountain jail. Press R to try again.";
+    state.message = "Giant Hans caught Adalyn.";
     movePrincessToJail();
   }
 }
@@ -360,10 +373,10 @@ function updateOverlay(delta, elapsed) {
   effectsState.overlayTimer = Math.max(0, effectsState.overlayTimer - delta);
 
   if (effectsState.overlayMode === "defeat") {
-    const flash = 0.72 + Math.abs(Math.sin(elapsed * 22)) * 0.28;
+    const flash = 0.72 + Math.abs(Math.sin(elapsed * 2.1)) * 0.28;
     screenFx.style.opacity = String(flash);
     screenFx.style.background = `radial-gradient(circle at center, rgba(255,0,24,${0.18 + flash * 0.2}), rgba(70,0,0,${0.55 + flash * 0.18}), rgba(0,0,0,0.94))`;
-    effectsState.cameraShake = 2.1;
+    effectsState.cameraShake = .7;
     if (effectsState.overlayTimer === 0) {
       effectsState.overlayMode = "defeat-hold";
     }
@@ -395,17 +408,20 @@ function updateCamera(delta) {
   const shake = effectsState.cameraShake;
   const target = new THREE.Vector3(
     playerAnchor.position.x + swayX + (Math.random() - 0.5) * shake,
-    38 + flightLift + (Math.random() - 0.5) * shake * 0.8,
-    playerAnchor.position.z + 30 + swayZ + flightLift * 0.4 + (Math.random() - 0.5) * shake
+    31 + flightLift + (Math.random() - 0.5) * shake * 0.8,
+    playerAnchor.position.z + 22 + swayZ + flightLift * 0.4 + (Math.random() - 0.5) * shake
   );
   camera.position.lerp(target, 1 - Math.exp(-delta * 3.2));
   const lookTarget = playerAnchor.position.clone();
-  lookTarget.y = state.ridingUnicorn ? 10 : 6;
+  lookTarget.y = state.ridingUnicorn ? 8 : 3.1;
+  lookTarget.z -= 4.2;
   camera.lookAt(lookTarget);
 }
 
 function interact() {
-  if (state.gameState !== "playing") {
+  if (state.gameState !== "playing") return;
+  if (playerAnchor.position.y > 2 || state.ridingUnicorn) {
+    setMessage("Land before interacting.", 2);
     return;
   }
 
@@ -450,6 +466,10 @@ function toggleUnicornRide() {
   if (!state.unicornFreed || state.gameState !== "playing") {
     return;
   }
+  if (state.ridingUnicorn && hitsObstacle(playerAnchor.position.x, playerAnchor.position.z, 2.4)) {
+    setMessage("Fly over clear ground before landing.", 2.2);
+    return;
+  }
   state.ridingUnicorn = !state.ridingUnicorn;
   setMessage(
     state.ridingUnicorn
@@ -469,11 +489,14 @@ function movePrincessToJail() {
 }
 
 function resetLevel() {
+  guard.reset(Math.PI);
+  frostDash.reset();
+  warning.group.visible = false;
+  giantHans.userData.body.rotation.x = 0;
   state.gameState = "playing";
-  state.message = "Find Christoph, Sven, the sled, and the Moon Key. Then free the unicorn and dragon.";
-  state.messageTimer = 0;
+  state.message = "Follow the marker to find the Moon Key.";
+  state.messageTimer = 5;
   state.facing = 0;
-  state.hansFacing = Math.PI;
   state.christophJoined = false;
   state.svenJoined = false;
   state.sledFound = false;
@@ -503,27 +526,23 @@ function resetLevel() {
   princess.position.set(0, 0.2, 0);
   princess.rotation.set(0, 0, 0);
   resetPrincessPose(princess);
+  camera.position.set(playerAnchor.position.x, 32, playerAnchor.position.z + 23);
   resetFireworks();
   screenFx.style.opacity = "0";
 }
 
-function updateHud() {
-  const goals = [
-    state.christophJoined ? "Christoph joined" : "Find Christoph",
-    state.svenJoined ? "Sven joined" : "Find Sven",
-    state.sledFound ? "Sled found" : "Find the sled",
-    state.keyCollected ? "Moon Key found" : "Find the Moon Key",
-    state.unicornFreed ? "Unicorn rescued" : "Rescue the unicorn",
-    state.dragonFreed ? "Dragon rescued" : "Rescue the dragon"
-  ].join(" • ");
-
-  const status = state.message || "Move with WASD or arrows. Space to interact. F to ride the unicorn after rescue. R to restart.";
-  hud.innerHTML = [
-    '<span class="hud__title">Princess Adalyn\'s Mountain Rescue</span>',
-    `<span class="hud__goals">${goals}</span>`,
-    `<span class="hud__status">${status}</span>`,
-    '<span class="hud__hint">New level: snowy mountains, Adalyn\'s castle, Prince Christoph, Sven, sled speed boost, giant Hans, and unicorn flight.</span>'
-  ].join("");
+function updateHud(elapsed) {
+  const objective = !state.keyCollected ? {label: "Moon Key", position: moonKey.position} :
+    !state.unicornFreed ? {label: "Unicorn", position: unicornAnchor.position} :
+    !state.dragonFreed ? {label: "Dragon", position: dragonAnchor.position} :
+    {label: "Castle Gate", position: escapeGate.position};
+  beacon.group.visible = state.gameState === "playing";
+  beacon.group.position.set(objective.position.x, .10, objective.position.z);
+  beacon.ring.material.opacity = .56 + Math.sin(elapsed * 3.8) * .19;
+  beacon.shard.position.y = 5.7 + Math.sin(elapsed * 2.7) * .32;
+  beacon.shard.rotation.y = elapsed * 1.65;
+  camera.updateMatrixWorld();
+  adventure.update(state, objective, playerAnchor.position, camera, guard.red, frostDash.charge);
 }
 
 function setMessage(text, duration) {
@@ -595,39 +614,11 @@ function rotateToward(current, target, amount) {
   return current + diff * Math.min(1, amount);
 }
 
-function setupLights() {
-  const hemi = new THREE.HemisphereLight("#f0f7ff", "#5e708d", 1.8);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight("#fff6e6", 2.6);
-  sun.position.set(90, 120, 40);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -170;
-  sun.shadow.camera.right = 170;
-  sun.shadow.camera.top = 170;
-  sun.shadow.camera.bottom = -170;
-  scene.add(sun);
-  const castleGlow = new THREE.PointLight("#ffb8d5", 1.2, 85, 2);
-  castleGlow.position.set(positions.castle.x + 8, 20, positions.castle.z + 10);
-  scene.add(castleGlow);
-}
-
 function buildMountainWorld() {
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE),
-    new THREE.MeshStandardMaterial({ color: "#eef5ff", roughness: 0.98, metalness: 0.03 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  world.add(ground);
-
-  const path = new THREE.Mesh(
-    new THREE.RingGeometry(38, 70, 48, 1, Math.PI * 0.2, Math.PI * 0.75),
-    new THREE.MeshStandardMaterial({ color: "#d9ebff", roughness: 1, side: THREE.DoubleSide })
-  );
-  path.rotation.x = -Math.PI / 2;
-  path.position.set(-30, 0.04, 20);
-  world.add(path);
+  RescueScenery.mountains(world, WORLD_SIZE);
+  RescueScenery.trail(world, [[-117,100],[-112,89],[-102,82],[-94,75],[-86,60],[-72,45],[-56,36],
+    [-35,29],[-12,13],[6,-8],[22,-18],[43,-34],[70,-36],[78,-45]], 3.1, true);
+  RescueScenery.trail(world, [[72,-36],[63,-44],[33,-54],[9,-58],[-20,-70],[-46,-68],[-84,-76]], 2.7, true);
 
   const mountainSeeds = [
     [-98, -12, 14],
@@ -646,7 +637,7 @@ function buildMountainWorld() {
 
   for (let index = 0; index < mountainSeeds.length; index += 1) {
     const seed = mountainSeeds[index];
-    const mountain = createMountain(seed[2]);
+    const mountain = RescueScenery.peak(seed[2]);
     mountain.position.set(seed[0], 0, seed[1]);
     world.add(mountain);
     obstacles.push({ x: seed[0], z: seed[1], radius: seed[2] + 3 });
@@ -658,125 +649,51 @@ function buildMountainWorld() {
   ];
 
   for (let index = 0; index < pineSeeds.length; index += 1) {
-    const pine = createPineTree();
-    pine.position.set(pineSeeds[index][0], 0, pineSeeds[index][1]);
-    pine.rotation.y = (index / 7) * Math.PI;
-    world.add(pine);
+    const [x, z] = pineSeeds[index];
+    for (let i=0;i<3;i+=1) {
+      world.add(RescueScenery.treeAt(x+i*2.8,z+i*3.2, 1.12 + Math.sin(index+i)*.22, true, index+i*.6));
+    }
   }
-}
-
-function createMountain(radius) {
-  const group = new THREE.Group();
-  const base = new THREE.Mesh(
-    new THREE.ConeGeometry(radius, radius * 2.8, 8),
-    new THREE.MeshStandardMaterial({ color: "#7988a3", roughness: 0.98 })
-  );
-  base.position.y = radius * 1.4;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-  const snow = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.56, radius * 1.05, 8),
-    new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.92 })
-  );
-  snow.position.y = radius * 2.3;
-  snow.castShadow = true;
-  group.add(snow);
-  return group;
-}
-
-function createPineTree() {
-  const group = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.55, 0.7, 4, 8),
-    new THREE.MeshStandardMaterial({ color: "#64452d", roughness: 1 })
-  );
-  trunk.position.y = 2;
-  trunk.castShadow = true;
-  group.add(trunk);
-  for (let index = 0; index < 3; index += 1) {
-    const crown = new THREE.Mesh(
-      new THREE.ConeGeometry(3.4 - index * 0.7, 4.8, 8),
-      new THREE.MeshStandardMaterial({ color: index === 0 ? "#26553e" : "#2e6647", roughness: 1 })
-    );
-    crown.position.y = 4.8 + index * 2.4;
-    crown.castShadow = true;
-    group.add(crown);
-  }
-  return group;
 }
 
 function createCastle() {
-  const group = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ color: "#d7d9ea", roughness: 0.95 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: "#f39ccc", roughness: 0.88 });
-  const main = new THREE.Mesh(new THREE.BoxGeometry(28, 18, 18), wallMat);
-  main.position.y = 9;
-  main.castShadow = true;
-  main.receiveShadow = true;
-  group.add(main);
-  const gate = new THREE.Mesh(new THREE.BoxGeometry(6, 8, 2), new THREE.MeshStandardMaterial({ color: "#6d5474", roughness: 0.94 }));
-  gate.position.set(0, 4, 9.4);
-  group.add(gate);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(12, 8, 4), roofMat);
-  roof.position.y = 22;
-  roof.rotation.y = Math.PI / 4;
-  roof.castShadow = true;
-  group.add(roof);
-  const towerOffsets = [[-12, -7], [12, -7], [-12, 7], [12, 7]];
-  for (let index = 0; index < towerOffsets.length; index += 1) {
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 24, 10), wallMat);
-    tower.position.set(towerOffsets[index][0], 12, towerOffsets[index][1]);
-    tower.castShadow = true;
-    tower.receiveShadow = true;
-    group.add(tower);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(4.8, 7, 8), roofMat);
-    cap.position.set(towerOffsets[index][0], 27.5, towerOffsets[index][1]);
-    cap.castShadow = true;
-    group.add(cap);
+  const castle = new THREE.Group();
+  const {part, material, panel} = RescueArt;
+  const wall = 0x9baacb, stone = 0x7583a4, trim = 0xc2d7e8, roof = 0x8d83ba;
+  part(castle, "square", stone, 0, 1.2, 0, 31, 2.4, 21);
+  part(castle, "square", wall, 0, 8.4, 0, 27, 15.1, 17.2);
+  part(castle, "square", trim, 0, 14.75, 0, 28.1, .61, 18.1);
+  part(castle, "square", trim, 0, 16.4, 0, 28.4, .66, 18.15);
+  part(castle, "square", wall, 0, 20.6, -1.2, 10, 12.3, 11);
+  part(castle, "spike", roof, 0, 30.15, -1.2, 8.1, 12.1, 8.3);
+  part(castle, "spike", trim, -.51, 31.98, -1.1, 5.5, 8.2, 5.6);
+  part(castle, "gem", 0xf1c9b4, -.5, 36.8, -1.1, .51, 1.3, .51);
+  for (const x of [-12.4,12.4]) {
+    for (const z of [-7.4,7.4]) {
+      const rise = z < 0 ? 2.8 : 0;
+      part(castle, "cylinder", stone, x, 1.3, z, 4.24, 2.6, 4.24);
+      part(castle, "taper", wall, x, 10.75, z, 3.85, 20.8, 3.85);
+      part(castle, "cylinder", trim, x, 19.8 + rise*.3, z, 2.52, .80, 2.58);
+      part(castle, "spike", roof, x, 23.5 + rise*.45, z, 3.18, 7.7 + rise, 3.18);
+      part(castle, "spike", trim, x-.24, 25.6 + rise, z+.13, 1.86, 4.6, 1.87);
+      part(castle, "gem", 0xf1c9b4, x-.24, 28.6 + rise, z+.13, .27, .86, .27);
+      const pane = part(castle, "gem", 0xffd4a6, x, 13.1, z+2.72, .43, 1.5, .18);
+      pane.material = material(0xffd4a6,.57);
+    }
+    for (let i = 0; i < 7; i += 1) {
+      part(castle, "square", trim, x*.9, 3.23+i*1.17, 8.65, 2.3, .14, .43);
+    }
   }
-  return group;
-}
-
-function createCage() {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: "#d4dbea", roughness: 0.42, metalness: 0.78 });
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(7.2, 6.2, 7.2), new THREE.MeshStandardMaterial({ color: "#445164", roughness: 0.95, transparent: true, opacity: 0.12 }));
-  shell.castShadow = true;
-  group.add(shell);
-  for (let index = -2.4; index <= 2.4; index += 1.2) {
-    const front = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6.3, 6), mat);
-    front.position.set(index, 0, 3.4);
-    front.castShadow = true;
-    group.add(front);
-    const back = front.clone();
-    back.position.z = -3.4;
-    group.add(back);
+  for (const x of [-7,-3.6,3.6,7]) {
+    const window = part(castle, "gem", 0xffdfb2, x, 11.1, 8.67, .66, 1.61, .19);
+    window.material = material(0xffdfb2,.67);
   }
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.2, 7.4), mat);
-  roof.position.y = 3.15;
-  group.add(roof);
-  return group;
-}
-
-function createEscapeGate() {
-  const group = new THREE.Group();
-  const aura = new THREE.Mesh(
-    new THREE.CylinderGeometry(4.6, 5.2, 12.5, 28, 1, true),
-    new THREE.MeshBasicMaterial({ color: "#ffe88c", transparent: true, opacity: 0.35, side: THREE.DoubleSide })
-  );
-  aura.position.y = 6;
-  group.add(aura);
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(5.4, 0.55, 18, 48),
-    new THREE.MeshStandardMaterial({ color: "#fff3ba", emissive: "#ffd972", emissiveIntensity: 0.8, roughness: 0.35, metalness: 0.25 })
-  );
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 5.8;
-  ring.castShadow = true;
-  group.add(ring);
-  group.userData.aura = aura;
-  return group;
+  part(castle, "square", 0x4e506d, 0, 3.73, 8.71, 4.96, 7.02, .4);
+  part(castle, "facet", 0x4e506d, 0, 6.9, 8.78, 2.54, 2.39, .29);
+  part(castle, "square", trim, 0, 7.96, 8.98, 5.49, .32, .41);
+  panel(castle,[[-.55,37,.0],[-.55,35.45,.0],[1.97,36.0,.16],[3.29,36.87,.35]],
+    [0,1,2,0,2,3],0xd083b0);
+  return castle;
 }
 
 function createFireworksSystem() {
@@ -894,44 +811,6 @@ function createSled() {
   return group;
 }
 
-function createPrincess() {
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: "#f6d0b0", roughness: 0.92 });
-  const dress = new THREE.MeshStandardMaterial({ color: "#f483bd", roughness: 0.9 });
-  const hair = new THREE.MeshStandardMaterial({ color: "#d9b04f", roughness: 0.9 });
-  const crown = new THREE.MeshStandardMaterial({ color: "#f4d15c", roughness: 0.4, metalness: 0.7 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.4, 3.8, 14), dress);
-  body.position.y = 2.2;
-  body.castShadow = true;
-  group.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.78, 18, 18), skin);
-  head.position.y = 5.15;
-  head.castShadow = true;
-  group.add(head);
-  const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.88, 18, 18), hair);
-  hairBack.position.set(0, 5.2, -0.16);
-  hairBack.scale.set(1.05, 1, 0.9);
-  hairBack.castShadow = true;
-  group.add(hairBack);
-  const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.22, 10), crown);
-  crownBand.position.y = 5.92;
-  group.add(crownBand);
-  [-0.28, 0, 0.28].forEach((x) => {
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 6), crown);
-    spike.position.set(x, 6.16, 0);
-    group.add(spike);
-  });
-  addLimb(group, skin, new THREE.Vector3(-1.05, 3.45, 0), Math.PI / 14, 1.9, true);
-  addLimb(group, skin, new THREE.Vector3(1.05, 3.45, 0), -Math.PI / 14, 1.9, true);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#f7c2dd", roughness: 0.95 }), new THREE.Vector3(-0.46, 0.72, 0), 0, 2.2, false);
-  addLimb(group, new THREE.MeshStandardMaterial({ color: "#f7c2dd", roughness: 0.95 }), new THREE.Vector3(0.46, 0.72, 0), 0, 2.2, false);
-  group.position.y = 0.2;
-  group.userData.body = body;
-  group.userData.arms = group.children.filter((child) => child.userData.limbType === "arm");
-  group.userData.legs = group.children.filter((child) => child.userData.limbType === "leg");
-  return group;
-}
-
 function createChristoph() {
   const group = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: "#efc59e", roughness: 0.92 });
@@ -994,137 +873,6 @@ function createSven() {
   return group;
 }
 
-function createUnicorn() {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: "#fff8fb", roughness: 0.9 });
-  const maneMat = new THREE.MeshStandardMaterial({ color: "#8bd9ff", roughness: 0.84, emissive: "#7cc9ff", emissiveIntensity: 0.08 });
-  const hornMat = new THREE.MeshStandardMaterial({ color: "#f1d469", roughness: 0.3, metalness: 0.5 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.05, 2.25, 8, 18), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 2.2, 0);
-  body.castShadow = true;
-  group.add(body);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 1.5, 10), bodyMat);
-  neck.position.set(1.55, 3.05, 0);
-  neck.rotation.z = -Math.PI / 7;
-  group.add(neck);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 0.8), bodyMat);
-  head.position.set(2.15, 3.7, 0);
-  head.castShadow = true;
-  group.add(head);
-  const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.95, 8), hornMat);
-  horn.position.set(2.22, 4.45, 0);
-  horn.rotation.z = -Math.PI / 2.8;
-  group.add(horn);
-  const mane = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.7, 0.3), maneMat);
-  mane.position.set(1.3, 3.7, -0.42);
-  mane.rotation.z = -Math.PI / 7;
-  group.add(mane);
-  addAnimalLeg(group, bodyMat, -1.1, -0.5, 0.2);
-  addAnimalLeg(group, bodyMat, -0.25, 0.5, 0.08);
-  addAnimalLeg(group, bodyMat, 0.8, -0.45, -0.05);
-  addAnimalLeg(group, bodyMat, 1.45, 0.45, 0.18);
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.16, 1.45, 8), maneMat);
-  tail.position.set(-2.3, 2.55, -0.1);
-  tail.rotation.z = Math.PI / 3.8;
-  group.add(tail);
-  group.scale.setScalar(0.95);
-  group.userData.body = body;
-  group.userData.tail = tail;
-  group.userData.legs = group.children.filter((child) => child.userData.animalLeg);
-  return group;
-}
-
-function createDragon() {
-  const group = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({ color: "#6ed28e", roughness: 0.88 });
-  const wingMat = new THREE.MeshStandardMaterial({ color: "#b6f0c6", roughness: 0.8, side: THREE.DoubleSide });
-  const hornMat = new THREE.MeshStandardMaterial({ color: "#d7ef9a", roughness: 0.66 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.1, 2.8, 8, 18), bodyMat);
-  body.rotation.z = Math.PI / 2;
-  body.position.set(0, 2.5, 0);
-  body.castShadow = true;
-  group.add(body);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 1.7, 10), bodyMat);
-  neck.position.set(1.9, 3.4, 0);
-  neck.rotation.z = -Math.PI / 5;
-  group.add(neck);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.05, 1), bodyMat);
-  head.position.set(2.8, 4.05, 0);
-  head.castShadow = true;
-  group.add(head);
-  const wingL = createWing(wingMat);
-  wingL.position.set(-0.4, 3.6, 1.15);
-  group.add(wingL);
-  const wingR = createWing(wingMat);
-  wingR.position.set(-0.4, 3.6, -1.15);
-  wingR.scale.z = -1;
-  group.add(wingR);
-  addAnimalLeg(group, bodyMat, -0.9, -0.62, 0.2, 2.2);
-  addAnimalLeg(group, bodyMat, 0.15, 0.62, 0.12, 2.2);
-  addAnimalLeg(group, bodyMat, 1.25, -0.65, -0.06, 2.2);
-  addAnimalLeg(group, bodyMat, 2.15, 0.62, 0.16, 2.2);
-  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.36, 3.8, 10), bodyMat);
-  tail.position.set(-2.8, 2.6, 0);
-  tail.rotation.z = Math.PI / 2.8;
-  group.add(tail);
-  for (let index = 0; index < 4; index += 1) {
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.55, 6), hornMat);
-    spike.position.set(-1.4 + index * 1.2, 4.15 + index * 0.1, 0);
-    group.add(spike);
-  }
-  group.scale.setScalar(0.96);
-  group.userData.body = body;
-  group.userData.tail = tail;
-  group.userData.wings = [wingL, wingR];
-  group.userData.legs = group.children.filter((child) => child.userData.animalLeg);
-  return group;
-}
-
-function createGiantHans() {
-  const group = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: "#efc59e", roughness: 0.92 });
-  const suit = new THREE.MeshStandardMaterial({ color: "#5d1f7f", roughness: 0.86 });
-  const potion = new THREE.MeshStandardMaterial({ color: "#6cff9f", emissive: "#57ff89", emissiveIntensity: 0.18, roughness: 0.5 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.6, 9.2, 14), suit);
-  body.position.y = 5;
-  body.castShadow = true;
-  group.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(1.65, 18, 18), skin);
-  head.position.y = 11.3;
-  head.castShadow = true;
-  group.add(head);
-  const shoulders = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.2, 2.2), suit);
-  shoulders.position.y = 8.8;
-  group.add(shoulders);
-  addLimb(group, skin, new THREE.Vector3(-2.7, 8.1, 0), Math.PI / 7, 4.6, true);
-  addLimb(group, skin, new THREE.Vector3(2.7, 8.1, 0), -Math.PI / 7, 4.6, true);
-  addLimb(group, suit, new THREE.Vector3(-0.95, 1.9, 0), 0, 5.2, false);
-  addLimb(group, suit, new THREE.Vector3(0.95, 1.9, 0), 0, 5.2, false);
-  const potionOrb = new THREE.Mesh(new THREE.SphereGeometry(0.65, 12, 12), potion);
-  potionOrb.position.set(0, 9.4, 1.6);
-  group.add(potionOrb);
-  group.userData.body = body;
-  group.userData.arms = group.children.filter((child) => child.userData.limbType === "arm");
-  group.userData.legs = group.children.filter((child) => child.userData.limbType === "leg");
-  return group;
-}
-
-function createWing(material) {
-  const wing = new THREE.Group();
-  const bone = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 2.8, 6), new THREE.MeshStandardMaterial({ color: "#5fb67c", roughness: 0.9 }));
-  bone.rotation.z = Math.PI / 4;
-  bone.position.set(0.4, 0.4, 0);
-  wing.add(bone);
-  const membrane = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.7, 3, 1, true), material);
-  membrane.rotation.z = -Math.PI / 2;
-  membrane.rotation.y = Math.PI / 2;
-  membrane.position.set(0.9, -0.25, 0);
-  membrane.castShadow = true;
-  wing.add(membrane);
-  return wing;
-}
-
 function addLimb(group, material, position, rotationZ, length, isArm) {
   const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, length, 8), material);
   limb.position.copy(position);
@@ -1147,6 +895,8 @@ function animatePrincess(group, elapsed, moving, mounted) {
   const body = group.userData.body;
   const arms = group.userData.arms;
   const legs = group.userData.legs;
+  group.userData.cape.rotation.x = moving ? .33 + Math.sin(elapsed * 9) * .11 : .08;
+  group.userData.braid.rotation.z = moving ? Math.sin(elapsed * 9) * .09 : 0;
   const stride = moving ? Math.sin(elapsed * 10) * 0.42 : 0;
   body.rotation.z = mounted ? -0.12 : moving ? Math.sin(elapsed * 10) * 0.03 : 0;
   if (arms.length >= 2) {
@@ -1169,31 +919,6 @@ function animateSven(group, elapsed, moving) {
   body.position.y = 2.8 + Math.sin(elapsed * 4.8) * (moving ? 0.16 : 0.06);
   for (let index = 0; index < legs.length; index += 1) {
     legs[index].rotation.x = Math.sin(elapsed * 7.5 + index) * (moving ? 0.26 : 0.08);
-  }
-}
-
-function animateUnicorn(group, elapsed, moving, flying) {
-  const body = group.userData.body;
-  const tail = group.userData.tail;
-  const legs = group.userData.legs;
-  body.position.y = 2.2 + Math.sin(elapsed * 5.2) * (flying ? 0.28 : moving ? 0.12 : 0.06);
-  tail.rotation.x = Math.sin(elapsed * 5) * 0.25;
-  for (let index = 0; index < legs.length; index += 1) {
-    legs[index].rotation.x = flying ? 1.25 : Math.sin(elapsed * 8 + index) * (moving ? 0.28 : 0.1);
-  }
-}
-
-function animateDragon(group, elapsed, moving) {
-  const body = group.userData.body;
-  const tail = group.userData.tail;
-  const wings = group.userData.wings;
-  const legs = group.userData.legs;
-  body.position.y = 2.5 + Math.sin(elapsed * 4.6) * (moving ? 0.16 : 0.08);
-  tail.rotation.x = Math.sin(elapsed * 5.2) * 0.24;
-  wings[0].rotation.y = Math.sin(elapsed * 7.2) * 0.18;
-  wings[1].rotation.y = -Math.sin(elapsed * 7.2) * 0.18;
-  for (let index = 0; index < legs.length; index += 1) {
-    legs[index].rotation.x = Math.sin(elapsed * 7.6 + index * 0.8) * (moving ? 0.24 : 0.08);
   }
 }
 
@@ -1239,12 +964,12 @@ function resetPrincessPose(group) {
   const body = group.userData.body;
   const arms = group.userData.arms;
   const legs = group.userData.legs;
-  body.rotation.z = 0;
+  body.rotation.set(0, 0, 0);
   if (arms.length >= 2) {
     arms[0].rotation.x = 0;
     arms[1].rotation.x = 0;
-    arms[0].rotation.z = Math.PI / 14;
-    arms[1].rotation.z = -Math.PI / 14;
+    arms[0].rotation.z = .16;
+    arms[1].rotation.z = -.16;
   }
   if (legs.length >= 2) {
     legs[0].rotation.x = 0;
